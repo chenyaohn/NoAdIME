@@ -1,0 +1,211 @@
+%% NoAdIME 关键流程时序图（与 docs/ARCHITECTURE.md 第 14 节一致）
+%% 本文件含 5 张图，以 "%% ===== SD-n =====" 分隔，便于按需拆分或逐张渲染。
+%% SD-5 为 A6 分号五分支（4 中文态 + 1 英文态，PRD v1.2），是最易出错路径，实现与单测请对着图走。
+
+%% ===== SD-1 按键 -> 候选 -> 上屏 =====
+sequenceDiagram
+    autonumber
+    participant Host as 宿主应用
+    participant TS as TextService
+    participant KH as KeyHandler
+    participant CS as CompositionSession
+    participant CE as ContextEdit
+    participant QS as QueryService
+    participant EH as EngineHost
+    participant DF as DictFile
+    participant UF as UserFreqStore
+    participant PH as PhraseStore
+    participant CW as CandidateWindow
+
+    Host->>TS: OnTestKeyDown VK_N
+    TS->>KH: Decide(KeyInput, KeyState)
+    KH-->>TS: AppendCode
+    TS-->>Host: TRUE 吞键
+    Host->>TS: OnKeyDown VK_N
+    TS->>CS: AppendCode('n')
+    CS->>CE: RequestEditSession SYNC READWRITE
+    CE->>Host: SetText("n") + SetGUID(underline) + GetTextExt
+    Host-->>CE: RECT caret 屏幕坐标
+    CE-->>CS: ok(caret)
+    CS->>QS: Query("n", FullPinyin)
+    QS->>EH: Snapshot() Scheme() Phrases()
+    EH-->>QS: DictSnapshotPtr
+    QS->>QS: Segmenter + 末音节补全 + 模糊/错拼变体
+    loop 每个候选键
+        QS->>DF: LookupExact(letters)
+        DF-->>QS: posting 前 256 条 wordId
+    end
+    QS->>UF: LookupByCode(hash(letters))
+    UF-->>QS: 用户选过的词 含文本与权重
+    QS->>PH: Lookup(letters)
+    PH-->>QS: 短语项
+    QS->>QS: 合并去重 + 分层排序 + 截断 45
+    QS-->>CS: CandidateList
+    CS->>CW: Show(list, caret, dpi)
+    CW-->>Host: 置顶浮层 不抢焦点 不显示编码
+
+    Host->>TS: OnTestKeyDown VK_SPACE
+    TS-->>Host: TRUE 吞键
+    Host->>TS: OnKeyDown VK_SPACE
+    TS->>CS: Commit()
+    CS->>CE: 同步编辑会话 SetText(词) + EndComposition
+    CE->>Host: 编码区被词替换 一次可撤销编辑
+    CS->>UF: Bump(codeHash, 词)
+    CS->>CW: Hide()
+    UF-->>UF: 3 秒后 FlushAsync 落盘
+
+%% ===== SD-2 词库导入 =====
+sequenceDiagram
+    autonumber
+    participant U as 用户
+    participant CMD as import-dict.cmd
+    participant IMP as ImportCommand
+    participant PR as ParserRegistry
+    participant VA as DictValidator
+    participant CO as DictCompiler
+    participant FS as 文件系统
+    participant EV as 命名事件
+    participant W as FileWatcher
+    participant EH as EngineHost
+
+    U->>CMD: 拖放 xxx.dict.yaml
+    CMD->>IMP: noadime-dict import path
+    IMP->>FS: 预检 存在 可读 扩展名 大小不超 100MB
+    alt scel 或 超限
+        IMP-->>CMD: 退出码 3 或 5 现有文件零改动
+    else 正常
+        IMP->>PR: Pick(path, head)
+        PR-->>IMP: RimeYamlParser 或 PlainTextParser
+        IMP->>PR: Parse 流式 条目不超 200 万
+        PR-->>IMP: RawEntry 列表 与 errors
+        IMP->>VA: Validate 整批
+        VA-->>IMP: ok 或 首个错误 行列码
+        alt 校验失败
+            IMP-->>CMD: 退出码 7 或 8 或 9 整批拒绝
+        else 校验通过
+            IMP->>IMP: 载入 main 与 user 键集去重
+            IMP->>CMD: 预览 新增 更新 跳过 拒绝 与首错位置
+            CMD->>U: 等待确认 yes 可跳过
+            U-->>CMD: y
+            IMP->>CO: AddEntry x N
+            IMP->>CO: WriteFile 临时目录 user.dict
+            CO-->>FS: 写入并自检 magic crc 抽样查询
+            IMP->>FS: MoveFileEx REPLACE_EXISTING 原子替换
+            IMP->>EV: SetEvent Global NoAdIME Reload
+            EV-->>W: 唤醒
+            W->>EH: ReloadAll(Import)
+            EH->>FS: 重新 mmap user.dict
+            EH->>EH: DictSnapshot 原子换手 查询零停机
+            IMP-->>CMD: 退出码 0
+        end
+    end
+
+%% ===== SD-3 安装与注册 =====
+sequenceDiagram
+    autonumber
+    participant U as 用户
+    participant N as noadime-setup
+    participant FS as 文件系统
+    participant R64 as noadime-reg-x64
+    participant R86 as noadime-reg-x86
+    participant REG as 注册表
+    participant OS as TSF 语言栏
+
+    U->>N: 运行安装包
+    N->>N: 管理员权限检查 失败退出码 22
+    N->>U: 许可页 与 目录选择页 默认 D:/NoAdIME
+    U-->>N: 选定路径
+    N->>N: 路径校验 系统目录 与 Program Files 与盘根 拒绝
+    N->>FS: 解包到 dir/.staging
+    N->>FS: 升级场景备份 .keep-data 与 .backup
+    N->>FS: 提交 .staging 到顶层 并还原 .keep-data
+    N->>R64: register dir
+    R64->>REG: 写 64 位视图 CLSID 与 InprocServer32
+    R64->>REG: 写 CTF TIP 类别与 LanguageProfile 双视图
+    R64-->>N: 退出码 0 或 21
+    N->>R86: register dir
+    R86->>REG: 写 32 位视图 CLSID 与 InprocServer32 幂等
+    R86-->>N: 退出码 0 或 21
+    alt 任一注册失败
+        N->>R64: unregister
+        N->>R86: unregister
+        N->>FS: 删新文件 并从 .backup 还原
+        N-->>U: 错误码 与 已回滚结论
+    else 成功
+        N->>R64: verify 双 DLL LoadLibrary 与头读
+        N->>OS: SHChangeNotify 与 WM_SETTINGCHANGE 广播
+        N->>FS: 删除 .staging 与 .backup 写 config/build.ver
+        N-->>U: 安装完成 语言列表可见 NoAdIME
+    end
+
+%% ===== SD-4 自定义短语热重载 =====
+sequenceDiagram
+    autonumber
+    participant U as 用户编辑器
+    participant FS as 文件系统
+    participant W as FileWatcher线程
+    participant PH as PhraseStore
+    participant LOG as Logger
+    participant EH as EngineHost
+    participant TS as TextService UI线程
+    participant QS as QueryService
+
+    U->>FS: 保存 custom_phrases.txt 新增 修改 删除
+    FS-->>W: ReadDirectoryChangesW 通知
+    W->>W: 防抖 300ms
+    W->>PH: Load(path)
+    alt 解析成功
+        PH-->>W: 新 PhraseTable 与条目数
+        W->>EH: 原子换手 phrases 指向新表
+        W->>LOG: I 级 phrases reloaded n
+        Note over TS: UI 线程无需唤醒 下一次按键自动看到新表
+    else 文件损坏
+        PH-->>W: 错误 文件 行 原因
+        W->>LOG: E 级 phrases error 不弹窗 不写回
+        Note over EH: 保留上一份可用 PhraseTable 输入行为不变
+    end
+    TS->>QS: Query(code, mode)
+    QS->>EH: Phrases()
+    EH-->>QS: 当前表 新或旧 绝不为空或半成品
+
+%% ===== SD-5 分号五分支（A6，4 中文态 + 1 英文态） =====
+sequenceDiagram
+    autonumber
+    participant Host as 宿主应用
+    participant TS as TextService
+    participant KH as KeyHandler
+    participant ST as SchemeTables
+    participant CS as CompositionSession
+    participant CE as ContextEdit
+
+    Host->>TS: OnTestKeyDown VK_OEM_1
+    TS->>KH: DecideSemicolon(KeyState)
+    KH->>ST: ShuangpinFinalOk(末位键) O(1) 不拼串
+    ST-->>KH: true 或 false
+    alt 英文态
+        KH-->>TS: Pass
+        TS-->>Host: FALSE 放行 半角直通
+    else 中文态 长度奇数 且 FinalOk 为真
+        KH-->>TS: AppendCode
+        TS-->>Host: TRUE 吞键
+        TS->>CS: AppendCode(';')
+        CS->>CE: 同一编辑会话 SetText(code+';') 并重查候选
+        Note over CS: 编码中出现 ';' 只可能在此分支
+    else 中文态 编码为空
+        KH-->>TS: PunctConvert
+        TS-->>Host: TRUE 吞键
+        TS->>CE: 同步编辑会话 插入全角 ；
+        Note over CS: 不建 composition 无残留编码
+    else 中文态 有候选可提交
+        KH-->>TS: PunctConvertCommitFirst
+        TS-->>Host: TRUE 吞键
+        TS->>CS: CommitThenPunct(；)
+        CS->>CE: 同一同步编辑会话 SetText(词+；) 并 EndComposition
+        CE-->>CS: ok 编码随提交清空
+    else 中文态 编码非空但无候选 如 v
+        KH-->>TS: PunctConvertClearFirst
+        TS-->>Host: TRUE 吞键
+        TS->>CS: ClearThenPunct(；)
+        CS->>CE: 同一同步编辑会话 SetText(；) 并 EndComposition
+        Note over CS,CE: 禁止 已上屏 但编码仍在 的混合态 E-15
+    end

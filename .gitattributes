@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# NoAdIME - 换行符与二进制文件规范
+#
+# 背景：cmd.exe 解析批处理时按物理行读取，若 .cmd/.bat 使用 LF，
+# 部分 Windows 版本会把多行命令粘连成一行并报
+#   "2>&1 was unexpected at this time."
+# 之类的语法错误。因此所有批处理强制 CRLF，且禁止 Git 自动转换。
+
+* text=auto
+
+# --- 批处理：必须 CRLF（Windows cmd.exe 要求） ---
+# 另有一条硬规则（见 BUILD-NOTES §6.7）：.cmd/.bat 必须**纯 ASCII**。
+# cmd.exe 用 OEM 代码页解码批处理，非 ASCII 字节可能被误解码成命令分隔符。
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# --- PowerShell：CRLF + 必须保留 UTF-8 BOM ---
+# PowerShell 5.1 只有见到 BOM 才按 UTF-8 解码；无 BOM 时会按 ANSI(GBK) 读，
+# 中文注释可能吞掉换行并造成 "表达式或语句中包含意外的标记" 之类的解析错误。
+# 因此 .ps1 允许写中文，但**不要**把 BOM 去掉。
+# （不加 working-tree-encoding：文件本身已是 UTF-8，再声明会要求 Git 做多余转换。）
+*.ps1 text eol=crlf
+
+# --- NSIS：CRLF ---
+*.nsi text eol=crlf
+*.nsh text eol=crlf
+*.nsi text eol=crlf
+*.nsh text eol=crlf
+
+# --- C/C++ 源码与文档：LF（跨平台编辑器友好，MSVC 亦接受） ---
+*.c    text eol=lf
+*.cc   text eol=lf
+*.cpp  text eol=lf
+*.h    text eol=lf
+*.hpp  text eol=lf
+*.def  text eol=lf
+*.md   text eol=lf
+*.txt  text eol=lf
+*.mermaid text eol=lf
+*.json text eol=lf
+
+# --- CMake：LF ---
+CMakeLists.txt text eol=lf
+*.cmake        text eol=lf
+
+# --- 二进制：不做任何换行/编码转换 ---
+*.ico  binary
+*.png  binary
+*.bin  binary
+*.dict binary
+*.lib  binary
+*.dll  binary
+*.exe  binary
+*.pdb  binary

@@ -1,0 +1,36 @@
+; SPDX-License-Identifier: GPL-3.0-only
+;
+; NoAdIME - Windows 10/11 本地中英文输入法（TSF）
+; Copyright (C) 2026 NoAdIME contributors
+;
+; 打包文件清单（ARCHITECTURE 12.8）。
+;
+; 本文件由 `scripts\package.cmd` 读取并填充 `build\payload\`；
+; 安装器用 `File /r "..\build\payload\*.*"` 整体解包。
+; 每一行：`来源路径|目标相对路径|位宽(any|x86|x64)|说明`
+; `#` 开头为注释。行内不得含 `|` 以外的分隔歧义。
+
+# ── 程序（双架构）────────────────────────────────────────────────────────
+build\x64\Release\noadime-tsf-x64.dll|noadime-tsf-x64.dll|x64|64 位文本服务
+build\x64\Release\noadime-reg-x64.exe|noadime-reg-x64.exe|x64|64 位注册助手
+build\x64\Release\noadime-dict-x64.exe|noadime-dict-x64.exe|any|词库工具（任一位宽可用一份）
+build\x86\Release\noadime-tsf-x86.dll|noadime-tsf-x86.dll|x86|32 位文本服务（WOW64 宿主）
+build\x86\Release\noadime-reg-x86.exe|noadime-reg-x86.exe|x86|32 位注册助手
+
+# ── 词库（构建期产物）────────────────────────────────────────────────────
+build\dict\main.dict|dict\main.dict|any|合并后的内置词库
+build\dict\scheme.bin|dict\scheme.bin|any|方案表（音节/双拼/模糊）
+build\dict\BUILD-NOTES.txt|dict\BUILD-NOTES.txt|any|体积与条目基线说明（A2）
+
+# ── 数据与样例 ───────────────────────────────────────────────────────────
+data\custom_phrases.sample.txt|custom_phrases.sample.txt|any|短语样例（安装时复制到 data\）
+tools\import-dict.cmd|import-dict.cmd|any|拖放导入入口（Q-2）
+
+# ── 许可与说明（GPL-3.0-only 合规，P0-54/P0-55）──────────────────────────
+LICENSE|LICENSE|any|GPL-3.0-only 全文
+LICENSES.md|LICENSES.md|any|项目许可 + 上游词库来源与许可
+README.md|README.md|any|简介 / 构建 / 安装 / 已知限制 / 源码获取
+BUILD-NOTES.md|BUILD-NOTES.md|any|构建与体积说明（含豁免条款）
+
+# ── 图标（可选）──────────────────────────────────────────────────────────
+assets\noadime.ico|noadime.ico|any|语言栏图标

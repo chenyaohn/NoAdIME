@@ -1,0 +1,233 @@
+%% NoAdIME 类图（与 docs/ARCHITECTURE.md 13.1 节一致）
+%% 说明：为避免 Mermaid 语法歧义，泛型/指针类型以别名呈现：
+%%   DictSnapshotPtr = std::shared_ptr<const DictSnapshot>
+%%   PhrasePtr       = std::shared_ptr<const PhraseTable>
+classDiagram
+    direction TB
+
+    class TextService {
+        -EngineHost engine
+        -CompositionSession session
+        -ITfThreadMgr threadMgr
+        -DWORD tmCookie
+        -DWORD keySinkCookie
+        -DWORD focusCookie
+        -DWORD compCookie
+        -bool chineseMode
+        -bool shiftDirty
+        -DWORD shiftDownTick
+        +Activate(ITfThreadMgr, TfClientId) HRESULT
+        +ActivateEx(ITfThreadMgr, TfClientId, DWORD) HRESULT
+        +Deactivate() HRESULT
+        +OnTestKeyDown(ITfContext, WPARAM, LPARAM, BOOL) HRESULT
+        +OnKeyDown(ITfContext, WPARAM, LPARAM, BOOL) HRESULT
+        +OnKeyUp(ITfContext, WPARAM, LPARAM, BOOL) HRESULT
+        +OnSetFocus(BOOL) HRESULT
+        +OnSetThreadFocus() HRESULT
+        +OnKillThreadFocus() HRESULT
+        +OnCompositionTerminated(TfEditCookie, ITfComposition) HRESULT
+        +OnChangeCompartment(REFGUID, ITfCompartment) HRESULT
+        +ToggleMode() void
+        -RegisterSinks() HRESULT
+        -UnregisterSinks() void
+    }
+
+    class KeyHandler {
+        +Decide(KeyInput, KeyState) KeyAction
+        +DecideSemicolon(KeyState) KeyAction
+        +MapPunct(wchar_t) wchar_t
+    }
+
+    class CompositionSession {
+        -char code[33]
+        -int codeLen
+        -CandidateList candidates
+        -int page
+        -int highlight
+        -ITfComposition composition
+        +AppendCode(char) bool
+        +Backspace() bool
+        +GetCode() StringView
+        +Refresh(QueryService, CandidateWindow) void
+        +Commit(QueryService) void
+        +CommitThenPunct(wchar_t) bool
+        +ClearThenPunct(wchar_t) bool
+        +Cancel() void
+        +MoveHighlight(int) void
+        +Page(int) void
+        +Reset() void
+    }
+
+    class QueryService {
+        +Query(StringView) CandidateList
+        -BuildKeysDual(StringView) KeySet
+        -MergeAndRank(CandidateList, CandidateList) void
+    }
+
+    class EngineHost {
+        -mutex swapMutex
+        -DictSnapshotPtr dict
+        -PhrasePtr phrases
+        -UserFreqStore userFreq
+        -SchemeTables scheme
+        -FileWatcher watcher
+        +Instance() EngineHost
+        +EnsureLoaded() bool
+        +Snapshot() DictSnapshotPtr
+        +Phrases() PhrasePtr
+        +Scheme() SchemeTables
+        +UserFreq() UserFreqStore
+        +ReloadAll(ReloadCause) bool
+        +OnTipActivated() void
+        +OnTipDeactivated() void
+    }
+
+    class DictSnapshot {
+        -DictFile main
+        -DictFile user
+        +LookupExact(StringView) PostingSpan
+        +Word(uint32) StringView
+        +Weight(uint32) uint32
+        +EntryCount() uint32
+    }
+
+    class DictFile {
+        -MappedFile map
+        -DictHeader header
+        +Open(path) bool
+        +LookupExact(StringView) PostingSpan
+        +Word(uint32) StringView
+        +Weight(uint32) uint32
+        +IsValid() bool
+    }
+
+    class UserFreqStore {
+        -MappedFile map
+        -mutex writeMutex
+        +LookupByCode(uint64) UserWordSpan
+        +Bump(uint64, StringView) void
+        +FlushAsync() void
+        +IsDegraded() bool
+    }
+
+    class PhraseStore {
+        +Load(path) PhraseLoadResult
+        +Lookup(StringView) PhraseSpan
+        +Count() uint32
+    }
+
+    class SchemeTables {
+        +SyllableCount() uint16
+        +SyllableByPrefix(char) SyllableSpan
+        +FuzzyAlternatives(uint16) SyllableSpan
+        +DecodeShuangpin(char, char) uint16
+        +ShuangpinFinalOk(char) bool
+        +IsValidSyllable(char, char) bool
+    }
+
+    class FileWatcher {
+        -thread worker
+        -HANDLE dirHandle
+        -HANDLE reloadEvent
+        +Start(Path, Callback) bool
+        +Stop() void
+        +Notify() void
+    }
+
+    class Segmenter {
+        +Segment(StringView) SegResult
+        +SplitCompletePrefix(StringView) PrefixPart
+    }
+
+    class ShuangpinDecoder {
+        +Decode(StringView) DecodeResult
+    }
+
+    class VariantGen {
+        +FuzzyVariants(SegResult, SchemeTables) KeyList
+        +TypoVariants(StringView, SchemeTables) KeyList
+    }
+
+    class CandidateWindow {
+        -HWND hwnd
+        -LayeredSurface surface
+        +Show(CandidateList, RECT, UINT) void
+        +Hide() void
+        +IsVisible() bool
+        +OnDpiChanged(UINT) void
+    }
+
+    class LayeredSurface {
+        +Resize(int, int, UINT) bool
+        +BeginDraw() Graphics
+        +Present(HWND, POINT) bool
+    }
+
+    class DictCompiler {
+        +AddEntry(RawEntry) void
+        +AddScheme(SchemeSource) bool
+        +WriteFile(path) ErrorCode
+    }
+
+    class DictValidator {
+        +Validate(RawEntry) ErrorCode
+        +FirstError() ParseError
+    }
+
+    class ParserRegistry {
+        +Register(IDictParser) void
+        +Pick(path, head) IDictParser
+    }
+
+    class IDictParser {
+        <<interface>>
+        +Name() char
+        +CanHandle(path, head) bool
+        +Parse(ParseContext) ParseOutcome
+    }
+
+    class PlainTextParser {
+        +Parse(ParseContext) ParseOutcome
+    }
+
+    class RimeYamlParser {
+        +Parse(ParseContext) ParseOutcome
+    }
+
+    class ImportCommand {
+        +Run(Options) ErrorCode
+        -Dedup(RawEntryList) PreviewStats
+        -Preview(PreviewStats) bool
+        -AtomicReplace(Path, Path) ErrorCode
+    }
+
+    class Registrar {
+        +Register(Path, Arch) ErrorCode
+        +Unregister(Path, Arch) ErrorCode
+        +Verify(Path) ErrorCode
+    }
+
+    TextService *-- CompositionSession : owns
+    TextService *-- KeyHandler : uses
+    TextService o-- EngineHost : singleton ref
+    TextService ..> DisplayAttributeInfo : provides
+    CompositionSession ..> QueryService : queries
+    CompositionSession ..> CandidateWindow : renders
+    QueryService ..> EngineHost : snapshot
+    QueryService ..> SchemeTables : decode
+    QueryService ..> Segmenter : segment
+    QueryService ..> VariantGen : variants
+    EngineHost *-- DictSnapshot : swap hold
+    EngineHost *-- UserFreqStore : owns
+    EngineHost *-- FileWatcher : owns
+    EngineHost o-- PhraseStore : swap hold
+    EngineHost o-- SchemeTables : loads
+    DictSnapshot *-- DictFile : main and user
+    DictFile ..> MappedFile : maps
+    CandidateWindow *-- LayeredSurface : draws
+    ImportCommand ..> ParserRegistry : dispatch
+    ParserRegistry o-- IDictParser : holds
+    IDictParser <|.. PlainTextParser : implements
+    IDictParser <|.. RimeYamlParser : implements
+    ImportCommand ..> DictCompiler : compiles
+    ImportCommand ..> DictValidator : validates

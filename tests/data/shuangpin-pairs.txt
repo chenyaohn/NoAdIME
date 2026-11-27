@@ -1,0 +1,92 @@
+# NoAdIME 双拼对照表（40 组门禁用例，本文件实际 59 组）
+#
+# 权威来源（裁决 A1）：
+#   来源 1: https://shouji.sogou.com/bangzhu.php?pid=5&cid=99
+#   来源 2: https://pinyin.sogou.com/help.php?list=4&q=2
+#   访问日期: 2026-11-27
+#
+# 本文件为**人工逐条推导**，不是脚本批量生成。每行第 4 列写出推导过程：
+#   "声母键 + 韵母键" → 拼成的全拼（多音节词按音节逐个推导后串接）。
+# 如需复核，请按第 4 列逐键比对 ARCHITECTURE.md §4.6 的三张官方键位表，不要直接
+# 对比 rime-ice 的 double_pinyin_sogou 配置（A1 明确禁止复制该数据）。
+#
+# 列定义（严格 TAB 分隔，4 列，行尾无多余空白）：
+#   列 1 = 词条         列 2 = 双拼编码（小写 a-z 与 ';'）
+#   列 3 = 全拼字母串（解码后应与之完全相等）
+#   列 4 = 推导过程（人工注释）
+#
+# 覆盖度自查（PM 复核判据，§4.6 第 4 点）：
+#   单声母+单韵母 ≥5 组  → ma/ni/ta/bu/de/da/he 共 7 组
+#   zh / ch / sh 各 ≥3 组 → 全表实测 zh 7 / ch 4 / sh 11（含分散在双音节、多音节词里的音节）
+#                          其中第 33/38/43 行的"专属分节"各 4 组，其余出现在后面词的音节里
+#   ing（';'）≥3 组       → 7 组（含 bzj;）
+#   零声母 12 例齐全       → oa/ol/oj/oh/ok/oe/oz/of/og/or/oo/ob
+#   ≥3 音节词 ≥5 组        → 计算机/输入法/天安门/拼音输入法/双拼方案/中文输入法 共 6 组
+#
+# ── 单声母 + 单韵母（7 组）──────────────────────────────────────────────
+妈	ma	ma	m + a
+你	ni	ni	n + i
+他	ta	ta	t + a
+不	bu	bu	b + u
+的	de	de	d + e
+大	da	da	d + a
+河	he	he	h + e
+# ── zh（V）4 组 ──────────────────────────────────────────────────────────
+中	vs	zhong	V(zh) + S(ong)
+这	ve	zhe	V(zh) + E(e)
+只	vi	zhi	V(zh) + I(i)
+张	vh	zhang	V(zh) + H(ang)
+# ── ch（I）4 组 ──────────────────────────────────────────────────────────
+吃	ii	chi	I(ch) + I(i)
+长	ih	chang	I(ch) + H(ang)
+车	ie	che	I(ch) + E(e)
+出	iu	chu	I(ch) + U(u)
+# ── sh（U）4 组 ──────────────────────────────────────────────────────────
+是	ui	shi	U(sh) + I(i)
+上	uh	shang	U(sh) + H(ang)
+书	uu	shu	U(sh) + U(u)
+说	uo	shuo	U(sh) + O(uo)
+# ── ing 韵母键 ';'（5 组单音节 + 1 组双音节）─────────────────────────────
+明	m;	ming	M(m) + ;(ing)
+京	j;	jing	J(j) + ;(ing)
+请	q;	qing	Q(q) + ;(ing)
+行	x;	xing	X(x) + ;(ing)
+冰	b;	bing	B(b) + ;(ing)
+北京	bzj;	beijing	bz = B(b)+Z(ei) → bei；j; = J(j)+;(ing) → jing
+# ── 零声母 12 例（O 起头双键）────────────────────────────────────────────
+阿	oa	a	O + A（零声母 a）
+爱	ol	ai	O + L（零声母 ai）
+安	oj	an	O + J（零声母 an）
+昂	oh	ang	O + H（零声母 ang）
+奥	ok	ao	O + K（零声母 ao）
+鹅	oe	e	O + E（零声母 e）
+诶	oz	ei	O + Z（零声母 ei）
+恩	of	en	O + F（零声母 en）
+鞥	og	eng	O + G（零声母 eng）
+二	or	er	O + R（零声母 er）
+哦	oo	o	O + O（零声母 o）
+偶	ob	ou	O + B（零声母 ou）
+# ── 双音节高频词 ─────────────────────────────────────────────────────────
+你好	nihk	nihao	ni = N+I；hao = H+K(ao)
+世界	uijx	shijie	shi = U+I；jie = J+X(ie)
+我们	womf	women	wo = W+O(o)；men = M+F(en)
+中文	vswf	zhongwen	zhong = V+S(ong)；wen = W+F(en)
+明天	m;tm	mingtian	ming = M+;(ing)；tian = T+M(ian)
+上海	uhhl	shanghai	shang = U+H(ang)；hai = H+L(ai)
+条件	tcjm	tiaojian	tiao = T+C(iao)；jian = J+M(ian)
+学习	xtxi	xuexi	xue = X+T(ue)；xi = X+I(i)
+西安	xioj	xian	xi = X+I(i)；an = O+J（零声母 an）
+女儿	nyor	nver	nv = N+Y(v)；er = O+R（零声母 er）
+拼音	pnyn	pinyin	pin = P+N(in)；yin = Y+N(in)
+候选	hbxr	houxuan	hou = H+B(ou)；xuan = X+R(uan)
+词库	ciku	ciku	ci = C+I(i)；ku = K+U(u)
+键盘	jmpj	jianpan	jian = J+M(ian)；pan = P+J(an)
+双拼	udpn	shuangpin	shuang = U+D(uang)；pin = P+N(in)
+中国	vsgo	zhongguo	zhong = V+S(ong)；guo = G+O(uo)
+# ── ≥3 音节词（6 组）────────────────────────────────────────────────────
+计算机	jisrji	jisuanji	ji = J+I(i)；suan = S+R(uan)；ji = J+I(i)
+输入法	uurufa	shurufa	shu = U+U(u)；ru = R+U(u)；fa = F+A(a)
+天安门	tmojmf	tiananmen	tian = T+M(ian)；an = O+J（零声母）；men = M+F(en)
+拼音输入法	pnynuurufa	pinyinshurufa	pin = P+N；yin = Y+N；shu = U+U；ru = R+U；fa = F+A
+双拼方案	udpnfhoj	shuangpinfangan	shuang = U+D；pin = P+N；fang = F+H(ang)；an = O+J
+中文输入法	vswfuurufa	zhongwenshurufa	zhong = V+S；wen = W+F；shu = U+U；ru = R+U；fa = F+A

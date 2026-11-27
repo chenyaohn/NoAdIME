@@ -1,0 +1,26 @@
+# NoAdIME 上游词库清单（sources.txt）
+#
+# 格式（管道分隔，7 列，缺一列即构建失败）：
+#   name | url | commit/tag | path | entry_baseline | weight_scale | license
+#
+# path 列的基准（与 src/tools/dictc/BuildCommand.cpp 的实际实现一致）：
+#   编译时按 `repoRoot = 上两级(--scheme)` 解析，即 `<--scheme 的父目录>/<再上一级>`；
+#   --scheme 缺省为 `<noadime-dict 所在目录>\..\data\scheme`，此时 repoRoot 就是仓库根，
+#   所以缺省调用下等价于"仓库根相对路径"。若显式改了 --scheme，基准随之改成它的上两级。
+#
+# A2 补充要求：
+#   * commit 必须锁定到具体 commit/tag，禁止跟分支；
+#   * entry_baseline 是该源在锁定 commit 上的条目数快照；
+#     验收时用"实际编入数 vs entry_baseline"比对，差值 < 0 即上游删词，必须人工确认；
+#   * weight_scale 用于把三源的权重归一到同一量级（1 = 不缩放）。
+#
+# 三个源全部编入，不裁剪（A2：三源全编入优先）。
+base|https://github.com/iDvel/rime-ice|927e1cf1d3eeb9bf4be85e3f684dba4dd485b6f6|thirds/rime-ice/cn_dicts/base.dict.yaml|543423|1|GPL-3.0
+8105|https://github.com/iDvel/rime-ice|927e1cf1d3eeb9bf4be85e3f684dba4dd485b6f6|thirds/rime-ice/cn_dicts/8105.dict.yaml|8757|1|GPL-3.0
+others|https://github.com/iDvel/rime-ice|927e1cf1d3eeb9bf4be85e3f684dba4dd485b6f6|thirds/rime-ice/cn_dicts/others.dict.yaml|633|1|GPL-3.0
+#
+# entry_baseline 取值方式（首次锁定 commit 时执行一次，把结果填回上面三行的第 5 列）：
+#   noadime-dict build --sources data\dict --out build\dict
+#   然后读取 build\dict\BUILD-NOTES.txt 中每行的 parsed= 数值。
+# 注意：0 是"尚未登记基线"的占位值，构建时会打印 warning 提醒人工确认，
+#       不影响构建成功（体积/条目判据属验收阶段，不是构建门禁）。

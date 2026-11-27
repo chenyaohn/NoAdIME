@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# NoAdIME build artifacts
+build/
+dist/
+out/
+thirds/
+*.user
+*.suo
+*.VC.db
+*.log
+.vs/
+.tmp-*/
+noadime.nsis.log
+
+# Added by github-publish; existing rules are preserved.
+.env
+.env.local
+.npmrc
+.pypirc
+*.pem
+*.key
+*.pfx
+*.p12
+id_rsa
+id_ed25519
+id_ecdsa
+*.tmp
+*.swp
+*~
+.DS_Store
+Thumbs.db

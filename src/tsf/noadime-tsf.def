@@ -1,0 +1,36 @@
+; SPDX-License-Identifier: GPL-3.0-only
+;
+; NoAdIME - Windows 10/11 local Chinese/English IME (TSF)
+; Copyright (C) 2026 NoAdIME contributors
+;
+; This program is free software: you can redistribute it and/or modify
+; it under the terms of the GNU General Public License version 3 only.
+; See LICENSE for the full text.
+;
+; Exports (12.4 / 2.6). One-to-one with the definitions in dllmain.cpp.
+;
+; ---------------------------------------------------------------------------
+; WARNING - two constraints on this file, both learned the hard way:
+;
+;  1) A .def file uses ';' for comments. '//' is NOT a comment here.
+;     This file originally opened with nine '//' lines. link.exe silently
+;     ignored the whole file - the build reported success, produced a DLL
+;     whose export table was EMPTY (dumpbin: "0 number of functions"), and
+;     COM then failed with CO_E_ERRORINDLL (0x800401F9). Net effect: the
+;     installer reported success, the registry was fully correct, and the
+;     text service could never be loaded. No unit test caught it because
+;     every test links the static libs and never crosses the DLL boundary.
+;
+;  2) Keep this file pure ASCII. Non-ASCII bytes in a .def are parsed with
+;     the compiler's active code page and can corrupt directives.
+;
+; If you edit this file, verify the result with:
+;     dumpbin /EXPORTS noadime-tsf-x64.dll
+; and confirm it lists DllGetClassObject. An empty export table is a silent
+; fatal failure, not a cosmetic one.
+; ---------------------------------------------------------------------------
+EXPORTS
+    DllGetClassObject   PRIVATE
+    DllCanUnloadNow     PRIVATE
+    DllRegisterServer   PRIVATE
+    DllUnregisterServer PRIVATE

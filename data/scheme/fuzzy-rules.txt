@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# NoAdIME 模糊音规则声明式源（ARCHITECTURE 5.2 / 12.9）
+#
+# 格式：from<TAB>to
+# 语义：**双向**等价（zh<->z 同时覆盖 zh→z 与 z→zh）。
+#       声母按整段替换；韵母按**后缀**替换，因此 an/ang 规则自动覆盖
+#       ian/iang、uan/uang（用户真实预期：xian <-> xiang）。
+# 约束：规则固定，不提供任何配置入口（F-27 / P0-07）；
+#       替换后若不是合法音节则自动丢弃（由 SchemeCompiler 校验）。
+# 门禁：必须恰好 7 组（tests/test_fuzzy.cpp 断言备选覆盖）。
+
+zh	z
+ch	c
+sh	s
+n	l
+in	ing
+en	eng
+an	ang
