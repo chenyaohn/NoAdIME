@@ -2,6 +2,8 @@
 
 Windows 10/11 本地中英文输入法（TSF 文本服务）。**零网络、零遥测、零广告、零第三方运行时依赖**。
 
+**下载与发布：** [NoAdIME 1.1.0](https://github.com/chenyaohn/NoAdIME/releases/tag/v1.1.0) · [全部 Releases](https://github.com/chenyaohn/NoAdIME/releases)
+
 - 全拼与搜狗双拼默认同时生效，并提供受限的本地设置面板
 - 中文标点全角化、`;` 分号按"是否构成合法音节"智能判定（A6）
 - 候选窗为分层窗口自绘，支持高 DPI 精确缩放与系统高对比度
