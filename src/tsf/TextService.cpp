@@ -16,6 +16,7 @@
 #include "common/ComGuard.h"
 #include "common/Constants.h"
 #include "common/Log.h"
+#include "common/Paths.h"
 #include "core/engine/EngineHost.h"
 #include "tsf/ClassFactory.h"
 #include "tsf/DisplayAttribute.h"
@@ -100,26 +101,39 @@ HRESULT TextService::RegisterSinks() noexcept {
   if (m_threadMgr == nullptr) {
     return E_UNEXPECTED;
   }
+  // 按键 sink **只能**经 ITfKeystrokeMgr::AdviseKeyEventSink 登记。
+  //
+  // 不能写成 `threadMgr->QueryInterface(ITfSource)->AdviseSink(IID_ITfKeyEventSink, ...)`：
+  // ITfSource 由 ITfThreadMgr 取出时只接受 ITfThreadMgrEventSink /
+  // ITfThreadFocusSink / ITfActiveLanguageProfileNotifySink，**按键事件不在其中**
+  // （MSDN "ITfSource::AdviseSink" 的 riid 取值表），调用会返回
+  // CONNECT_E_CANNOTCONNECT(0x80040202)，激活随之整体失败 —— 语言列表里能选中
+  // 这个输入法，但选中后什么都不发生，日志只有一行 "sink registration failed"。
+  // 实测复核：把 sink 换成教科书式的最小实现同样 0x80040202，与本对象无关。
+  ITfKeystrokeMgr* keystrokeMgr = nullptr;
+  HRESULT hr = m_threadMgr->QueryInterface(IID_ITfKeystrokeMgr,
+                                          reinterpret_cast<void**>(&keystrokeMgr));
+  if (FAILED(hr) || keystrokeMgr == nullptr) {
+    return E_NOINTERFACE;
+  }
+  hr = keystrokeMgr->AdviseKeyEventSink(m_clientId, static_cast<ITfKeyEventSink*>(this), TRUE);
+  keystrokeMgr->Release();
+  if (FAILED(hr)) {
+    return hr;
+  }
+  m_keySinkAdvised = true;
+
   ITfSource* source = nullptr;
-  HRESULT hr = m_threadMgr->QueryInterface(IID_ITfSource, reinterpret_cast<void**>(&source));
+  hr = m_threadMgr->QueryInterface(IID_ITfSource, reinterpret_cast<void**>(&source));
   if (FAILED(hr) || source == nullptr) {
     return E_FAIL;
   }
-  hr = source->AdviseSink(IID_ITfKeyEventSink, static_cast<ITfKeyEventSink*>(this),
-                          &m_keySinkCookie);
-  if (FAILED(hr)) {
-    source->Release();
-    return hr;
-  }
   hr = source->AdviseSink(IID_ITfThreadFocusSink, static_cast<ITfThreadFocusSink*>(this),
                           &m_focusSinkCookie);
+  source->Release();
   if (FAILED(hr)) {
-    source->UnadviseSink(m_keySinkCookie);
-    m_keySinkCookie = TF_INVALID_COOKIE;
-    source->Release();
     return hr;
   }
-  source->Release();
 
   // 中英态 compartment 变更监听（Q-4：跟随线程会话）。
   // 注意：ITfCompartment 本身**没有** AdviseSink，必须对 compartment 对象
@@ -151,13 +165,20 @@ void TextService::UnregisterSinks() noexcept {
   if (m_threadMgr == nullptr) {
     return;
   }
+  // 按键 sink 按 client id 注销，与登记路径对称（无 cookie）。
+  if (m_keySinkAdvised) {
+    ITfKeystrokeMgr* keystrokeMgr = nullptr;
+    if (SUCCEEDED(m_threadMgr->QueryInterface(IID_ITfKeystrokeMgr,
+                                              reinterpret_cast<void**>(&keystrokeMgr))) &&
+        keystrokeMgr != nullptr) {
+      keystrokeMgr->UnadviseKeyEventSink(m_clientId);
+      keystrokeMgr->Release();
+    }
+    m_keySinkAdvised = false;
+  }
   ITfSource* source = nullptr;
   if (SUCCEEDED(m_threadMgr->QueryInterface(IID_ITfSource, reinterpret_cast<void**>(&source))) &&
       source != nullptr) {
-    if (m_keySinkCookie != TF_INVALID_COOKIE) {
-      source->UnadviseSink(m_keySinkCookie);
-      m_keySinkCookie = TF_INVALID_COOKIE;
-    }
     if (m_focusSinkCookie != TF_INVALID_COOKIE) {
       source->UnadviseSink(m_focusSinkCookie);
       m_focusSinkCookie = TF_INVALID_COOKIE;
@@ -191,8 +212,17 @@ void TextService::ReadModeFromCompartment() noexcept {
   if (TsfUtil::GetCompartmentDword(m_threadMgr, GUID_NoadimeModeCompartment, &value)) {
     m_chineseMode = (value == kNoadimeModeChinese);
   } else {
-    // 首次激活：写入默认中文态。
+    // 首次激活：使用设置中的默认中英态，并写入 compartment 作为本线程状态。
+    m_chineseMode = m_settings.startChinese;
     WriteModeToCompartment();
+  }
+}
+
+void TextService::ReloadSettings() noexcept {
+  const DataPaths& paths = Paths::Get();
+  m_settings = SettingsStore::Load(paths.settings);
+  if (m_query != nullptr) {
+    m_query->ApplySettings(m_settings);
   }
 }
 
@@ -241,6 +271,7 @@ HRESULT TextService::ActivateImpl(ITfThreadMgr* ptim, TfClientId tid) noexcept {
   }
   host.OnTipActivated();
   m_query = std::make_unique<core::QueryService>(host);
+  ReloadSettings();
 
   if (!m_window.Create(::GetModuleHandleW(nullptr))) {
     NA_LOG_W(ErrorCode::Ok, "candidate window create failed; candidates will not be shown");
@@ -250,6 +281,9 @@ HRESULT TextService::ActivateImpl(ITfThreadMgr* ptim, TfClientId tid) noexcept {
   const HRESULT hr = RegisterSinks();
   if (FAILED(hr)) {
     NA_LOG_EC(ErrorCode::Ok, "sink registration failed", "hr", static_cast<long long>(hr));
+    // 注册可能已部分成功（按键 sink 先成功、focus sink 后失败），
+    // 失败路径必须反向注销，否则宿主后续按键仍会回调到即将销毁的 this。
+    UnregisterSinks();
     m_window.Destroy();
     host.OnTipDeactivated();
     m_threadMgr->Release();
@@ -308,6 +342,8 @@ void TextService::BuildKeyState(KeyState* state) noexcept {
   state->totalPages = m_session.Candidates().totalPages;
   state->codeLen = static_cast<int>(m_session.Code().size());
   state->lastKey = m_session.LastKey();
+  state->chinesePunctuation = m_settings.chinesePunctuation;
+  state->shuangpinEnabled = m_settings.shuangpin;
   state->scheme = &core::EngineHost::Instance().Scheme();
 }
 
@@ -318,7 +354,7 @@ void TextService::RedrawCandidates() noexcept {
   }
   const POINT anchor{m_session.Caret().left, m_session.Caret().bottom};
   m_window.Show(m_session.Candidates(), m_session.PageIndex(), m_session.HighlightedIndex(),
-                anchor, true);
+                anchor, true, m_settings);
 }
 
 bool TextService::ExecuteAction(KeyAction action, const KeyInput& input,
@@ -332,17 +368,22 @@ bool TextService::ExecuteAction(KeyAction action, const KeyInput& input,
       if (ch == '\0') {
         return false;
       }
-      m_session.Attach(context, m_clientId);
+      m_session.Attach(context, m_clientId, static_cast<ITfCompositionSink*>(this));
       if (!m_session.AppendCode(ch)) {
         return true;  // E-11：超限字符丢弃但仍吞键，避免字符漏进宿主
       }
-      m_session.Refresh(*m_query, m_window);
+      m_session.Refresh(*m_query, m_window, m_settings);
       return true;
     }
     case KeyAction::CommitFirst:
     case KeyAction::CommitSpace:
     case KeyAction::CommitEnter: {
       const bool committed = m_session.CommitVia(*m_query);
+      m_window.Hide();
+      return committed;
+    }
+    case KeyAction::CommitRawCode: {
+      const bool committed = m_session.CommitRawCodeVia();
       m_window.Hide();
       return committed;
     }
@@ -383,7 +424,7 @@ bool TextService::ExecuteAction(KeyAction action, const KeyInput& input,
       return true;
     case KeyAction::Backspace:
       if (m_session.Backspace()) {
-        m_session.Refresh(*m_query, m_window);
+        m_session.Refresh(*m_query, m_window, m_settings);
       } else {
         m_session.CancelVia();
         m_window.Hide();
@@ -413,7 +454,7 @@ bool TextService::ExecuteAction(KeyAction action, const KeyInput& input,
         return false;
       }
       const wchar_t punct = KeyHandler::MapPunct(ascii);
-      m_session.Attach(context, m_clientId);
+      m_session.Attach(context, m_clientId, static_cast<ITfCompositionSink*>(this));
       bool ok = false;
       if (action == KeyAction::PunctConvertCommitFirst) {
         ok = m_session.CommitThenPunct(punct, *m_query);
@@ -453,7 +494,7 @@ STDMETHODIMP TextService::OnTestKeyDown(ITfContext* pic, WPARAM wParam, LPARAM l
   // 残留编码只能在此处收尾：先提交高亮候选，再把大写字母交给宿主。
   if (m_chineseMode && m_session.IsComposing() && input.shift && !input.ctrl && !input.alt &&
       !input.win && input.vk >= 'A' && input.vk <= 'Z' && m_query != nullptr) {
-    m_session.Attach(pic, m_clientId);
+    m_session.Attach(pic, m_clientId, static_cast<ITfCompositionSink*>(this));
     (void)m_session.CommitVia(*m_query);
     m_window.Hide();
     return S_OK;
@@ -487,9 +528,11 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext* pic, WPARAM wParam, LPARAM lPara
     m_shiftDirty = true;
   }
   if (IsShiftVk(input.vk)) {
-    m_shiftPending = true;
-    m_shiftDirty = false;
-    m_shiftDownTick = ::GetTickCount();
+    if (!m_shiftPending) {
+      m_shiftPending = true;
+      m_shiftDirty = false;
+      m_shiftDownTick = ::GetTickCount();
+    }
     return S_OK;
   }
 
@@ -505,9 +548,15 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext* pic, WPARAM wParam, LPARAM lPara
   NA_COM_GUARD_END(E_FAIL)
 }
 
-STDMETHODIMP TextService::OnTestKeyUp(ITfContext*, WPARAM, LPARAM, BOOL* pfEaten) noexcept {
-  if (pfEaten != nullptr) {
-    *pfEaten = FALSE;
+STDMETHODIMP TextService::OnTestKeyUp(ITfContext*, WPARAM wParam, LPARAM, BOOL* pfEaten) noexcept {
+  if (pfEaten == nullptr) {
+    return E_INVALIDARG;
+  }
+  *pfEaten = FALSE;
+  if (m_activated && m_shiftPending && IsShiftVk(static_cast<u32>(wParam))) {
+    // 单按切换依赖 OnKeyUp；必须先在 TestKeyUp 表明要接收该抬起事件。
+    // 实际 OnKeyUp 仍返回 FALSE，不吞宿主收到的 Shift 抬起。
+    *pfEaten = TRUE;
   }
   return S_OK;
 }
@@ -535,7 +584,7 @@ STDMETHODIMP TextService::OnKeyUp(ITfContext*, WPARAM wParam, LPARAM lParam,
   const bool singlePress = m_shiftPending && !m_shiftDirty && !otherModifierDown &&
                            elapsed < static_cast<DWORD>(kShiftToggleMaxMs);
   m_shiftPending = false;
-  if (singlePress) {
+  if (singlePress && m_settings.shiftToggle) {
     ToggleMode();
   }
   static_cast<void>(lParam);
@@ -552,6 +601,7 @@ STDMETHODIMP TextService::OnPreservedKey(ITfContext*, REFGUID, BOOL* pfEaten) no
 
 STDMETHODIMP TextService::OnSetThreadFocus() noexcept {
   if (m_threadMgr != nullptr) {
+    ReloadSettings();
     ReadModeFromCompartment();
   }
   return S_OK;

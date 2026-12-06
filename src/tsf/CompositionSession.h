@@ -16,6 +16,7 @@
 #include <string>
 
 #include "common/Constants.h"
+#include "common/Settings.h"
 #include "common/Types.h"
 #include "core/query/Candidate.h"
 #include "core/query/QueryService.h"
@@ -41,7 +42,8 @@ class CompositionSession {
   CompositionSession& operator=(const CompositionSession&) = delete;
 
   /// 绑定上下文（每次开始 composition 前调用）。
-  void Attach(ITfContext* context, TfClientId clientId) noexcept;
+  void Attach(ITfContext* context, TfClientId clientId,
+              ITfCompositionSink* compositionSink) noexcept;
   void Detach() noexcept;
 
   /// 追加一个字符（`a-z` 或 `;`）。超 `kMaxCodeLen` 静默忽略（E-11）。
@@ -51,10 +53,14 @@ class CompositionSession {
   [[nodiscard]] bool Backspace() noexcept;
 
   /// 重新查询并刷新编码显示 + 候选窗（同一同步编辑会话内完成编码更新）。
-  void Refresh(core::QueryService& query, ui::CandidateWindow& window) noexcept;
+  void Refresh(core::QueryService& query, ui::CandidateWindow& window,
+               const InputSettings& settings) noexcept;
 
   /// 上屏高亮候选（默认第 1 位）。
   [[nodiscard]] bool CommitVia(core::QueryService& query) noexcept;
+
+  /// 无候选时空格上屏：直接把当前原始编码作为正文提交。
+  [[nodiscard]] bool CommitRawCodeVia() noexcept;
 
   /// A6 分支 2：提交高亮 + 上屏标点，同一编辑会话。
   [[nodiscard]] bool CommitThenPunct(wchar_t punct, core::QueryService& query) noexcept;
@@ -122,6 +128,7 @@ class CompositionSession {
 
   ITfContext* m_context = nullptr;
   TfClientId m_clientId = 0;
+  ITfCompositionSink* m_compositionSink = nullptr;
   ITfComposition* m_composition = nullptr;
   ITfRange* m_range = nullptr;
 

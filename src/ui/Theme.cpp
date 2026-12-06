@@ -73,7 +73,6 @@ ThemeColors Theme::Colors() noexcept {
     colors.border = FromColorRef(GetSysColor(COLOR_WINDOWTEXT));
     colors.text = FromColorRef(GetSysColor(COLOR_WINDOWTEXT));
     colors.indexText = FromColorRef(GetSysColor(COLOR_WINDOWTEXT));
-    colors.badge = FromColorRef(GetSysColor(COLOR_WINDOWTEXT));
     colors.highlight = FromColorRef(GetSysColor(COLOR_HIGHLIGHT));
     colors.highlightText = FromColorRef(GetSysColor(COLOR_HIGHLIGHTTEXT));
     colors.shadow = 0x00000000u;
@@ -83,7 +82,6 @@ ThemeColors Theme::Colors() noexcept {
   colors.border = kUiColorBorder;
   colors.text = kUiColorText;
   colors.indexText = kUiColorIndexText;
-  colors.badge = kUiColorBadge;
   colors.highlight = kUiColorHighlight;
   colors.highlightText = kUiColorText;
   colors.shadow = kUiColorShadow;
@@ -102,7 +100,6 @@ ThemeMetrics Theme::Metrics() noexcept {
   metrics.fontPx = kUiFontPx;
   metrics.borderPx = kUiBorderPx;
   metrics.pagerGap = kUiPagerGapPx;
-  metrics.badgeTopOffset = kUiBadgeTopOffsetPx;
   return metrics;
 }
 

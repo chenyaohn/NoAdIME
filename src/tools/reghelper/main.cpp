@@ -95,7 +95,8 @@ int wmain(int argc, wchar_t** argv) {
   }
 
   if (command == L"register" || command == L"verify") {
-    if (!IsElevated()) {
+    // verify 只读 HKLM/TSF 状态；普通用户也应能执行诊断。
+    if (command == L"register" && !IsElevated()) {
       return Fail(noadime::ErrorCode::InstallNoAdmin, "administrator rights required");
     }
     if (installDir.empty()) {

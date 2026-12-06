@@ -1,4 +1,4 @@
-# 发布记录 — NoAdIME 1.0.0
+# 发布记录 — NoAdIME 1.1.0
 
 本文件记录**每一次成功构建的实物指纹**。它是唯一权威数字来源。
 `BUILD-NOTES.md` 里只写量级（约 7.5 MiB），因为那个文件本身被打进安装包，
@@ -6,7 +6,202 @@
 
 ---
 
-## R-1 · 2026-11-27 20:56:41（当前定稿）
+## R-6 · 2026-12-06 13:21:12（当前定稿）
+
+| 项 | 值 |
+| --- | --- |
+| 产物 | `dist\NoAdIME-1.1.0-setup.exe` |
+| 字节数 | **7,954,167 B**（7.59 MiB） |
+| MD5 | `1c649aee55684970707749a8cdfb0980` |
+| SHA256 | `0108f94b72faf8993b4c550953434264476070336be4115830f3b1d0deb3ca44` |
+| 构建时间 | 2026-12-06 13:21:12 +08:00 |
+| 未压缩 payload | **31,959,474 B = 30.48 MiB**（16 个文件） |
+| 压缩比 | **24.89%** |
+| 代码签名 | **未签名**（无证书配置） |
+| NSIS | 3.13 · `C:\Program Files (x86)\NSIS\makensis.exe` |
+
+### 这一版修复与新增
+
+| 项 | 说明 |
+| --- | --- |
+| 编码中光标位置 | `StartOrUpdate` 每次更新编码后，将文档选区折叠到 composition range 末尾，修复部分宿主中闪烁光标停留在编码前端的问题 |
+| Shift 抬起链路 | 待决 Shift 的 `OnTestKeyUp` 返回 TRUE，确保宿主投递 `OnKeyUp`；按住产生的重复 KeyDown 不再重置计时 |
+| 无候选空格回退 | 编码非空但候选数为 0 时，空格不再交给宿主输入空格，而是提交原始拼音编码 |
+| 静默纠错呈现 | 候选窗不显示“纠”文字角标，也不预留角标宽度；精确优先排序和高亮保持不变 |
+| 版本号 | 1.0.2 → 1.1.0 |
+
+### 验证状态
+
+| 项 | 状态 | 证据 |
+| --- | --- | --- |
+| x64 / x86 Release | **通过** | `/W4 /WX` 全量构建零警告 |
+| 单测 x64 / x86 | **90/90 PASS** | 两架构退出码均为 0；无候选空格回退决策已覆盖 |
+| 导入表门禁 | **通过** | x64/x86 均无网络、数据库或脚本引擎依赖 |
+| NSIS 编译 | **通过** | NSIS 3.13 完整出包，退出码 0 |
+| 真实宿主输入位置 | **待手测** | 需安装 R-6 后在记事本/Office/浏览器验证编码中光标位于末尾 |
+| DNF Shift 切换 | **待手测** | 需安装 R-6 后在 DNF 聊天框验证；若仍失败则 DNF 未走 TSF KeyUp 链路 |
+| 无候选空格回退 | **待手测** | 需在多个宿主验证原始拼音原样上屏且不额外输入空格 |
+
+---
+
+## R-5 · 2026-12-05 13:25:06（上一版）
+
+| 项 | 值 |
+| --- | --- |
+| 产物 | `dist\NoAdIME-1.0.2-setup.exe` |
+| 字节数 | **7,957,946 B**（7.59 MiB） |
+| MD5 | `3ea7acbe8c3c182469ea6ef849336629` |
+| SHA256 | `a53b413bcd5a3bc1941e4b158116ba22e4d4a89dc4fa45c5c9c33106e96c4128` |
+| 构建时间 | 2026-12-05 13:25:06 +08:00 |
+| 未压缩 payload | **31,956,819 B = 30.48 MiB**（16 个文件） |
+| 压缩比 | **24.90%** |
+| 代码签名 | **未签名**（无证书配置） |
+| NSIS | 3.13 · `C:\Program Files (x86)\NSIS\makensis.exe` |
+
+### 这一版修复与新增
+
+| 项 | 说明 |
+| --- | --- |
+| 输入位置修复 | 候选上屏与无 composition 直接插入后，将文档选区折叠到插入 range 末尾；后续普通输入追加到文本之后 |
+| 卸载选项页 | 新增独立单选页，默认“保留用户数据和安装文件夹”；删除选项递归移除整个安装目录 |
+| 覆盖安装 | 保留分支留下 `data`、`dict\user.dict`、`config\build.ver`，并保留安装路径登记；下次安装可原位覆盖并沿用旧数据 |
+| 云水青图标 | `assets\noadime.ico` 更新为 16–256 px 多尺寸图标 |
+| 静默纠错呈现 | 移除候选窗中的“纠”文字角标及其预留宽度；精确优先排序与高亮保持不变 |
+
+### 验证状态
+
+| 项 | 状态 | 证据 |
+| --- | --- | --- |
+| x64 / x86 Release | **通过** | `/W4 /WX` 全量构建零警告 |
+| 单测 x64 / x86 | **90/90 PASS** | 两架构退出码均为 0；新增纠错候选与普通候选同尺寸用例 |
+| 导入表门禁 | **通过** | x64/x86 均无网络、数据库或脚本引擎依赖 |
+| NSIS 编译 | **通过** | NSIS 3.13 完整出包，退出码 0 |
+| payload 指纹 | **通过** | x64 DLL、x86 DLL、设置程序与 ICO 均与构建产物 SHA256 一致 |
+| 真实宿主输入位置 | **待手测** | 需安装 R-5 后在记事本/Office/浏览器分别验“上屏后继续输入在词后” |
+| 卸载保留/删除/重装 | **待手测** | 需在测试机分别执行保留 → 覆盖安装，以及全部删除 → 目录消失 |
+
+---
+
+## R-4 · 2026-11-29 19:07:24（上一版）
+
+| 项 | 值 |
+| --- | --- |
+| 产物 | `dist\NoAdIME-1.0.2-setup.exe` |
+| 字节数 | **7,915,944 B**（7.55 MiB） |
+| MD5 | `344d27687d03e83c1723f8f71dd94fda` |
+| SHA256 | `be541e52c9e82a324b69c5d6847892037c342e99710b697779b3a5d6ea4057ba` |
+| 构建时间 | 2026-11-29 19:07:24 +08:00 |
+| 未压缩 payload | **31,928,104 B = 30.45 MiB**（16 个文件） |
+| 压缩比 | **24.79%** |
+| 代码签名 | **未签名**（无证书配置） |
+| NSIS | 3.13 · `C:\Program Files (x86)\NSIS\makensis.exe` |
+
+### 这一版修复与新增
+
+| 项 | 说明 |
+| --- | --- |
+| **I-18：能切换但候选条无文字** | 候选窗用负 `UnitPixel` 字号创建 GDI+ 字体，实际测量宽度接近 0，窗口只剩背景条。现改为正字号，并增加首选字体失败回退 `Segoe UI`；新增真实候选窗测量用例 |
+| **F-01：设置程序** | 新增 `noadime-settings.exe` 与开始菜单快捷方式。可设置字号、全拼/双拼启用、模糊音、错拼、中文标点、Shift 切换和默认中英态 |
+| 设置持久化 | `data\settings.ini` 使用原子替换保存；TSF 重新获得线程焦点时热加载。全拼/双拼至少保留一种 |
+| 用户数据保护 | `settings.ini` 纳入卸载确认，与其他用户数据同去同留 |
+| 公共文件创建 | 修正 `AtomicReplace` 首次创建目标文件时错误使用 `REPLACE_EXISTING` 的边界 |
+
+### 验证状态
+
+| 项 | 状态 | 证据 |
+| --- | --- | --- |
+| x64 / x86 Release | **零警告** | `/W4 /WX` 全量构建通过 |
+| 单测 x64 / x86 | **89/89 PASS** | 两架构均为退出码 0；x86 另做一次干净重建 |
+| 候选文字测量 | 通过 | 真实 `CandidateWindow` 显示测试：可见，宽度 > 50 px，高度 ≥ 20 px |
+| 设置窗口 | 通过 | x64/x86 `noadime-settings.exe` 均能创建 `NoAdIME 设置` 窗口、响应并正常关闭 |
+| 设置读写 | 通过 | 往返、非法值收敛、两方案禁止同时关闭、查询门控测试通过 |
+| 导入表门禁 | 通过 | TSF/注册/词典/设置程序均无网络、数据库或脚本引擎依赖 |
+| payload | 通过 | manifest 16 项、复制 16 项；设置 EXE 与两个 TSF DLL 指纹一致 |
+| 真实宿主“输入拼音出候选” | **待安装后手测** | 需安装 R-4 并重启/注销；候选窗测量缺陷已由直接 UI 测试闭环 |
+
+---
+
+## R-3 · 2026-11-29 18:38:08（历史，已被 R-4 取代）
+
+| 项 | 值 |
+| --- | --- |
+| 产物 | `dist\NoAdIME-1.0.1-setup.exe` |
+| 字节数 | **7,891,614 B**（7.53 MiB） |
+| MD5 | `15981febc698eb42a8b69b2ad1d87bff` |
+| SHA256 | `dfe25d38b1cef5a338927c579e7e90ba037eb4d8fb7466acd49b0e646cfe4331` |
+| 构建时间 | 2026-11-29 18:38:08 +08:00 |
+| 未压缩 payload | **31,746,118 B = 30.28 MiB**（15 个文件） |
+| 压缩比 | **24.86%** |
+| 代码签名 | **未签名**（无证书配置） |
+| NSIS | 3.13 · `C:\Program Files (x86)\NSIS\makensis.exe` |
+
+### 这一版修复
+
+| 缺陷 | 修复 |
+| --- | --- |
+| **I-14：安装成功但无法切换** | 原注册助手只写 HKLM 并广播刷新。HKLM/TIP/DLL/词库全在，`IsEnabledLanguageProfile` 也可为真，但当前用户 `InputMethodTips` 没有 NoAdIME。现由原生位宽助手调用 `ITfCategoryMgr::RegisterCategory`、`ITfInputProcessorProfileMgr::RegisterProfile`、`ITfInputProcessorProfiles::EnableLanguageProfile(TRUE)`，并维护 `HKCU\Control Panel\International\User Profile\zh-Hans-CN` 的实际输入法集合 |
+| **I-15：组合文本更新失败** | `StartComposition` 原来传入 `nullptr` sink，现改为 `TextService` 的 `ITfCompositionSink`；优先通过 `ITfContextOwnerCompositionServices` 建立组合，旧宿主回退到 `ITfContextComposition` |
+| I-16：失败后残留死 range | `SetText` / 提交替换失败时立即 `EndComposition`、释放 composition/range，避免上层 `Reset()` 后仍保留已失效对象 |
+| I-17：诊断码错误 | TSF 组合失败从 `Oom(33)` 改为 `CompositionFailed(34)`，并记录 insertion range / composition / SetText 的具体 HRESULT 阶段 |
+| V-1：自检假通过 | `verify` 现在同时检查双视图 CLSID、TIP、DLL、词库、Profile enabled 和当前用户 `InputMethodTips`；`verify` 改为非管理员可执行的只读诊断 |
+
+### 验证状态
+
+| 项 | 状态 | 证据 |
+| --- | --- | --- |
+| x64 / x86 Release | **零警告** | `/W4 /WX` 全量重建通过 |
+| 单测 x64 / x86 | **82/82 PASS** | 两个架构退出码均为 0 |
+| 安装包 payload | 通过 | manifest 15 项、复制 15 项，DLL 指纹与构建产物一致 |
+| 用户级注册判定 | 通过 | 在真实用户 `InputMethodTips` 临时加入本 TIP 后 `verify ok`；移除后 `verify` 恢复退出码 21，测试后已恢复原列表 |
+| 真实宿主“打字出中文” | **待安装后的最终手测** | 当前安装目录仍映射旧 DLL；需安装本包并注销/重启后在记事本复验 AC-02/03/04 |
+
+> 安装本版会替换 TSF DLL。若当前安装目录中的 DLL 仍被 `explorer.exe` 等宿主映射，
+> 安装器会要求先重启，这是预期保护，不是新的注册失败。
+
+---
+
+## R-2 · 2026-11-28 00:47:33（历史，已被 R-3 取代）
+
+| 项 | 值 |
+| --- | --- |
+| 产物 | `dist\NoAdIME-1.0.0-setup.exe` |
+| 字节数 | **7,899,244 B** |
+| 显示大小 | **7.53 MiB** |
+| MD5 | `a30cacae4a09fe0fc206107eb95accb5` |
+| SHA256 | `D7A5F74ADACBB4D458B997AFF6FBA69D3F2CD8C758A325F8AE065CAB72B0B7E8` |
+| 构建时间 | 2026-11-28 00:47:33 +08:00 |
+| 未压缩 payload | **31,735,406 B = 30.27 MiB**（15 个文件） |
+| 压缩比 | **24.89%** |
+| 测试开关 | **未启用**（`scripts\package.cmd:145` 为 `"%MAKENSIS%" /V2 "noadime.nsi"`，无 `-D`） |
+| 代码签名 | **未签名**（无证书配置，同 R-1） |
+| NSIS | 3.13 · `C:\Program Files (x86)\NSIS\makensis.exe`（`package.cmd` 的 PF86 探测命中） |
+
+### 这一版包含什么（相对 R-1 的唯一变更）
+
+| 内容 | 说明 |
+| --- | --- |
+| **I-12 修复（致命）** | 按键 sink 原先挂到 `ITfThreadMgr` 的 `ITfSource::AdviseSink(IID_ITfKeyEventSink)` 上，系统返回 `CONNECT_E_CANNOTCONNECT(0x80040202)` → `ActivateEx` 整体失败：语言列表里能选中 NoAdIME，按键却完全不进 TIP，每次激活只留一行 `[E][textservice] sink registration failed hr=-2147220990`。已改为 `ITfKeystrokeMgr::AdviseKeyEventSink(clientId, this, TRUE)` / `UnadviseKeyEventSink(clientId)`，与 `ARCHITECTURE.md` §2.2 的既有设计一致 |
+| I-13 修复 | 激活失败路径补 `UnregisterSinks()`：原实现若按键 sink 已成功、后续 sink 失败，会在宿主里留下指向已销毁对象的回调 |
+| 实测判据 | 同一个 `ITfSource::AdviseSink(IID_ITfKeyEventSink)` 调用换成一个教科书式最小 sink 仍返回 `0x80040202`，`IID_ITfThreadFocusSink` 则返回 `S_OK` —— 证明缺陷在接口选择，不在 `TextService` 的 QI/引用计数 |
+
+### 验证状态（截至本记录）
+
+| 项 | 状态 | 证据 |
+| --- | --- | --- |
+| x64 / x86 重建 | **零警告** | `cmake --build --preset x64` / `x86`，工程开 `NA_WARNINGS_AS_ERRORS=ON` |
+| 单测 x64 Release | **82/82 PASS** | `build\x64\Release\noadime-tests-x64.exe` → `RESULT: PASS` |
+| payload 完整性闸门 | 通过 | manifest 列 15 项、复制 15 项 |
+| payload 指纹 | 与新产物一致 | `build\payload\noadime-tsf-{x64,x86}.dll` 的 SHA256 == `build\{x64,x86}\Release` 同名文件 |
+| 端到端"打字出中文" | **待人工复验** | 自动化宿主探测拿不到 Windows 的 TIP 激活流程，需在注销/重启后于记事本实测 |
+
+> 已知遗留（本版未处理）：`install-commit.nsh` [C2] 用普通 `Delete` 处理已存在的
+> `noadime-tsf-*.dll`，若宿主进程仍装载着旧 DLL（explorer 常驻），[C3] 的
+> `CopyFiles` 会失败并走到 `SetErrorLevel 23` 回滚。**覆盖安装前需先注销/重启**
+> （或至少关掉用输入法的程序）。全新目录安装不受影响。
+
+---
+
+## R-1 · 2026-11-27 20:56:41（历史，已被 R-2 取代）
 
 | 项 | 值 |
 | --- | --- |

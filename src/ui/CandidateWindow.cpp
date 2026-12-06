@@ -128,8 +128,8 @@ void CandidateWindow::Hide() noexcept {
   m_visible = false;
 }
 
-bool CandidateWindow::Layout(const core::CandidateList& list, int page, UINT dpi, int* outWidth,
-                             int* outHeight) noexcept {
+bool CandidateWindow::Layout(const core::CandidateList& list, int page, UINT dpi, int fontPx,
+                             int* outWidth, int* outHeight) noexcept {
   if (outWidth == nullptr || outHeight == nullptr) {
     return false;
   }
@@ -154,25 +154,32 @@ bool CandidateWindow::Layout(const core::CandidateList& list, int page, UINT dpi
   const int itemGap = ScreenUtil::Scale(metrics.itemGap, dpi);
   const int numberGap = ScreenUtil::Scale(metrics.numberGap, dpi);
   const int pagerGap = ScreenUtil::Scale(metrics.pagerGap, dpi);
-  const int fontPx = ScreenUtil::FontPx(dpi);
-
   Gdiplus::Graphics* g = m_surface.BeginDraw();
   if (g == nullptr) {
     return false;
   }
-  Gdiplus::Font font(Theme::FontFamily(), static_cast<Gdiplus::REAL>(-fontPx),
-                     Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+  const int scaledFontPx = ScreenUtil::Scale(fontPx, dpi);
+  Gdiplus::Font primaryFont(Theme::FontFamily(), static_cast<Gdiplus::REAL>(scaledFontPx),
+                            Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+  Gdiplus::Font fallbackFont(L"Segoe UI", static_cast<Gdiplus::REAL>(scaledFontPx),
+                             Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+  Gdiplus::Font* font = primaryFont.GetLastStatus() == Gdiplus::Ok ? &primaryFont : &fallbackFont;
+  if (font->GetLastStatus() != Gdiplus::Ok) {
+    NA_LOG_E(ErrorCode::CompositionFailed, "candidate font creation failed");
+    m_surface.EndDraw();
+    return false;
+  }
 
   m_itemCount = visible;
-  m_lineHeight = fontPx;
+  m_lineHeight = scaledFontPx;
   int cursorX = padX;
-  int maxItemHeight = fontPx;
+  int maxItemHeight = scaledFontPx;
 
   for (int i = 0; i < visible; ++i) {
     const core::Candidate& candidate = list.items[first + i];
     wchar_t numberText[2] = {static_cast<wchar_t>(L'1' + i), L'\0'};
     Gdiplus::RectF numberBound{};
-    g->MeasureString(numberText, 1, &font, Gdiplus::PointF(0.0f, 0.0f), &numberBound);
+    g->MeasureString(numberText, 1, font, Gdiplus::PointF(0.0f, 0.0f), &numberBound);
 
     wchar_t word[kWordCapacity] = {};
     StringView utf8(candidate.text != nullptr ? candidate.text : "", candidate.textLen);
@@ -190,7 +197,7 @@ bool CandidateWindow::Layout(const core::CandidateList& list, int page, UINT dpi
 
     Gdiplus::RectF wordBound{};
     if (wordLen > 0) {
-      g->MeasureString(word, wordLen, &font, Gdiplus::PointF(0.0f, 0.0f), &wordBound);
+      g->MeasureString(word, wordLen, font, Gdiplus::PointF(0.0f, 0.0f), &wordBound);
     }
     if (wordBound.Height > maxItemHeight) {
       maxItemHeight = static_cast<int>(wordBound.Height) + 1;
@@ -198,15 +205,10 @@ bool CandidateWindow::Layout(const core::CandidateList& list, int page, UINT dpi
 
     int itemWidth = static_cast<int>(numberBound.Width) + 1 + numberGap +
                     static_cast<int>(wordBound.Width) + 1;
-    if (candidate.tier == core::Tier::Typo) {
-      // `纠` 角标固定占位，不随词长变化（8.2）。
-      itemWidth += static_cast<int>(numberBound.Width) + 1;
-    }
     m_items[i].x = cursorX;
     m_items[i].width = itemWidth;
     m_items[i].text = candidate.text;
     m_items[i].textLen = wordLen;
-    m_items[i].typo = candidate.tier == core::Tier::Typo;
     cursorX += itemWidth;
     if (i + 1 < visible) {
       cursorX += itemGap;
@@ -222,7 +224,7 @@ bool CandidateWindow::Layout(const core::CandidateList& list, int page, UINT dpi
     ::swprintf_s(pager, L"%s%d/%d%s", left, clampedPage + 1, pageCount, right);
     const int pagerLen = static_cast<int>(::wcslen(pager));
     Gdiplus::RectF pagerBound{};
-    g->MeasureString(pager, pagerLen, &font, Gdiplus::PointF(0.0f, 0.0f), &pagerBound);
+    g->MeasureString(pager, pagerLen, font, Gdiplus::PointF(0.0f, 0.0f), &pagerBound);
     cursorX += pagerGap;
     m_pagerX = cursorX;
     m_pagerWidth = static_cast<int>(pagerBound.Width) + 1;
@@ -252,8 +254,8 @@ bool CandidateWindow::Layout(const core::CandidateList& list, int page, UINT dpi
   return true;
 }
 
-void CandidateWindow::Render(const core::CandidateList& list, int page, int highlight,
-                             UINT dpi) noexcept {
+void CandidateWindow::Render(const core::CandidateList& list, int page, int highlight, UINT dpi,
+                             int fontPx) noexcept {
   Gdiplus::Graphics* g = m_surface.BeginDraw();
   if (g == nullptr) {
     return;
@@ -263,7 +265,7 @@ void CandidateWindow::Render(const core::CandidateList& list, int page, int high
   // 横向位置由 Layout() 预算的 ItemLayout::x 决定，这里不需要 padX。
   const int padY = ScreenUtil::Scale(metrics.paddingY, dpi);
   const int numberGap = ScreenUtil::Scale(metrics.numberGap, dpi);
-  const int fontPx = ScreenUtil::FontPx(dpi);
+  const int scaledFontPx = ScreenUtil::Scale(fontPx, dpi);
   const float radius = static_cast<float>(ScreenUtil::Scale(metrics.cornerRadius, dpi));
   const float shadowOffset = static_cast<float>(ScreenUtil::Scale(metrics.shadowOffset, dpi));
   const int borderPx = ScreenUtil::Scale(metrics.borderPx, dpi) > 0
@@ -300,8 +302,15 @@ void CandidateWindow::Render(const core::CandidateList& list, int page, int high
     }
   }
 
-  Gdiplus::Font font(Theme::FontFamily(), static_cast<Gdiplus::REAL>(-fontPx),
-                     Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+  Gdiplus::Font primaryFont(Theme::FontFamily(), static_cast<Gdiplus::REAL>(scaledFontPx),
+                            Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+  Gdiplus::Font fallbackFont(L"Segoe UI", static_cast<Gdiplus::REAL>(scaledFontPx),
+                             Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+  Gdiplus::Font* font = primaryFont.GetLastStatus() == Gdiplus::Ok ? &primaryFont : &fallbackFont;
+  if (font->GetLastStatus() != Gdiplus::Ok) {
+    m_surface.EndDraw();
+    return;
+  }
   Gdiplus::StringFormat format;
   format.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
   format.SetTrimming(Gdiplus::StringTrimmingNone);
@@ -326,7 +335,6 @@ void CandidateWindow::Render(const core::CandidateList& list, int page, int high
   Gdiplus::SolidBrush numberBrush(ToColor(colors.indexText));
   Gdiplus::SolidBrush textBrush(ToColor(colors.text));
   Gdiplus::SolidBrush highlightTextBrush(ToColor(colors.highlightText));
-  Gdiplus::SolidBrush badgeBrush(ToColor(colors.badge));
 
   const float textY = static_cast<float>(shadowOffset + padY);
   for (int i = 0; i < m_itemCount; ++i) {
@@ -336,22 +344,13 @@ void CandidateWindow::Render(const core::CandidateList& list, int page, int high
 
     wchar_t numberText[2] = {static_cast<wchar_t>(L'1' + i), L'\0'};
     Gdiplus::RectF numberBound{};
-    g->MeasureString(numberText, 1, &font, Gdiplus::PointF(0.0f, 0.0f), &numberBound);
+    g->MeasureString(numberText, 1, font, Gdiplus::PointF(0.0f, 0.0f), &numberBound);
     const Gdiplus::RectF numberRect(static_cast<float>(item.x), textY, numberBound.Width + 2.0f,
                                     static_cast<float>(m_lineHeight));
-    g->DrawString(numberText, 1, &font, numberRect, &format, &numberBrush);
+    g->DrawString(numberText, 1, font, numberRect, &format, &numberBrush);
 
-    float wordX = static_cast<float>(item.x) + numberBound.Width + 1.0f +
-                  static_cast<float>(numberGap);
-    if (item.typo) {
-      // 序号后紧跟 `纠` 角标（二级色）。
-      const Gdiplus::RectF badgeRect(wordX, textY - static_cast<float>(ScreenUtil::Scale(
-                                                    metrics.badgeTopOffset, dpi)),
-                                     numberBound.Width + 2.0f, static_cast<float>(m_lineHeight));
-      const wchar_t badge[] = L"\u7EA0";
-      g->DrawString(badge, 1, &font, badgeRect, &format, &badgeBrush);
-      wordX += numberBound.Width + 1.0f;
-    }
+    const float wordX = static_cast<float>(item.x) + numberBound.Width + 1.0f +
+                        static_cast<float>(numberGap);
 
     const core::Candidate& candidate = list.items[first + i];
     std::wstring wide;
@@ -364,7 +363,7 @@ void CandidateWindow::Render(const core::CandidateList& list, int page, int high
       const Gdiplus::RectF wordRect(wordX, textY,
                                     static_cast<float>(item.x + item.width) - wordX,
                                     static_cast<float>(m_lineHeight));
-      g->DrawString(wide.c_str(), wordLen, &font, wordRect, &format, wordBrush);
+      g->DrawString(wide.c_str(), wordLen, font, wordRect, &format, wordBrush);
     }
   }
 
@@ -376,7 +375,7 @@ void CandidateWindow::Render(const core::CandidateList& list, int page, int high
     const Gdiplus::RectF pagerRect(static_cast<float>(m_pagerX), textY,
                                    static_cast<float>(m_pagerWidth),
                                    static_cast<float>(m_lineHeight));
-    g->DrawString(pager, static_cast<INT>(::wcslen(pager)), &font, pagerRect, &format,
+    g->DrawString(pager, static_cast<INT>(::wcslen(pager)), font, pagerRect, &format,
                   &numberBrush);
   }
 
@@ -384,7 +383,8 @@ void CandidateWindow::Render(const core::CandidateList& list, int page, int high
 }
 
 void CandidateWindow::Show(const core::CandidateList& list, int page, int highlight,
-                           const POINT& caretBottomLeft, bool caretAboveOk) noexcept {
+                           const POINT& caretBottomLeft, bool caretAboveOk,
+                           const InputSettings& settings) noexcept {
   if (list.count <= 0) {
     Hide();  // E-12：空白态直接隐藏，不画空窗。
     return;
@@ -396,7 +396,7 @@ void CandidateWindow::Show(const core::CandidateList& list, int page, int highli
   const UINT dpi = ScreenUtil::DpiForPoint(caretBottomLeft);
   int width = 0;
   int height = 0;
-  if (!Layout(list, page, dpi, &width, &height)) {
+  if (!Layout(list, page, dpi, settings.fontPx, &width, &height)) {
     Hide();
     return;
   }
@@ -409,7 +409,7 @@ void CandidateWindow::Show(const core::CandidateList& list, int page, int highli
     // 尺寸变化后重新量一次：可用宽度上限可能进一步夹紧。
     int remeasuredWidth = 0;
     int remeasuredHeight = 0;
-    if (!Layout(list, page, dpi, &remeasuredWidth, &remeasuredHeight)) {
+    if (!Layout(list, page, dpi, settings.fontPx, &remeasuredWidth, &remeasuredHeight)) {
       Hide();
       return;
     }
@@ -423,7 +423,7 @@ void CandidateWindow::Show(const core::CandidateList& list, int page, int highli
     }
   }
 
-  Render(list, page, highlight, dpi);
+  Render(list, page, highlight, dpi, settings.fontPx);
 
   const RECT caret{caretBottomLeft.x, caretBottomLeft.y, caretBottomLeft.x, caretBottomLeft.y};
   SIZE size{};

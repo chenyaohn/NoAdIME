@@ -138,7 +138,6 @@ inline constexpr int kUiShadowOffset = 2;
 inline constexpr int kUiShadowBlur = 8;
 inline constexpr int kUiFontPx = 15;
 inline constexpr int kUiMinCandidateWidthPx = 24;
-inline constexpr int kUiBadgeTopOffsetPx = 2;
 inline constexpr int kUiBorderPx = 1;
 inline constexpr int kUiPagerGapPx = 10;
 inline constexpr int kUiMaxWindowWidthPx = 700;
@@ -148,7 +147,6 @@ inline constexpr u32 kUiColorBackground = 0xF2FFFFFFu;
 inline constexpr u32 kUiColorBorder = 0xFFD0D0D0u;
 inline constexpr u32 kUiColorText = 0xFF202020u;
 inline constexpr u32 kUiColorIndexText = 0xFF808080u;
-inline constexpr u32 kUiColorBadge = 0xFFC05000u;
 inline constexpr u32 kUiColorHighlight = 0xFFE8F0FEu;
 inline constexpr u32 kUiColorShadow = 0x40000000u;
 

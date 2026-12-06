@@ -23,7 +23,7 @@ class ScreenUtil {
   /// `MulDiv(px, dpi, 96)` 并向下取整到整数像素（避免半像素模糊）。
   [[nodiscard]] static int Scale(int px, UINT dpi) noexcept;
 
-  /// 字号：返回**正数**像素高度（GDI+ 使用 `-fontPx` 表示字符高度）。
+  /// 字号：返回**正数**设备像素高度。
   [[nodiscard]] static int FontPx(UINT dpi) noexcept;
 
   /// 宿主窗口 DPI（Win10 1607+ 用 GetDpiForWindow，低版本回退系统 DPI）。

@@ -16,6 +16,7 @@ build\x64\Release\noadime-reg-x64.exe|noadime-reg-x64.exe|x64|64 位注册助手
 build\x64\Release\noadime-dict-x64.exe|noadime-dict-x64.exe|any|词库工具（任一位宽可用一份）
 build\x86\Release\noadime-tsf-x86.dll|noadime-tsf-x86.dll|x86|32 位文本服务（WOW64 宿主）
 build\x86\Release\noadime-reg-x86.exe|noadime-reg-x86.exe|x86|32 位注册助手
+build\x86\Release\noadime-settings.exe|noadime-settings.exe|x86|设置程序（x86 版可在 32/64 位系统运行）
 
 # ── 词库（构建期产物）────────────────────────────────────────────────────
 build\dict\main.dict|dict\main.dict|any|合并后的内置词库

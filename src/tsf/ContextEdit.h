@@ -55,7 +55,8 @@ class ContextEdit final : public ITfEditSession {
   /// `composition` / `range` 为调用方持有的 composition 资源槽：本类在需要时写入
   /// 新建对象，在 EndComposition 后把两者置空并释放（所有权始终在调用方槽位）。
   static HRESULT Run(ITfContext* context, TfClientId clientId, EditRequest* request,
-                     ITfComposition** composition, ITfRange** range) noexcept;
+                     ITfCompositionSink* compositionSink, ITfComposition** composition,
+                     ITfRange** range) noexcept;
 
   // IUnknown
   STDMETHODIMP QueryInterface(REFIID riid, void** ppvObj) noexcept override;
@@ -66,8 +67,8 @@ class ContextEdit final : public ITfEditSession {
   STDMETHODIMP DoEditSession(TfEditCookie ec) noexcept override;
 
  private:
-  ContextEdit(ITfContext* context, EditRequest* request, ITfComposition** composition,
-              ITfRange** range) noexcept;
+  ContextEdit(ITfContext* context, EditRequest* request, ITfCompositionSink* compositionSink,
+              ITfComposition** composition, ITfRange** range) noexcept;
   ~ContextEdit() noexcept = default;
 
   HRESULT StartOrUpdate(TfEditCookie ec) noexcept;
@@ -82,6 +83,7 @@ class ContextEdit final : public ITfEditSession {
   ULONG m_refCount = 1;
   ITfContext* m_context = nullptr;
   EditRequest* m_request = nullptr;
+  ITfCompositionSink* m_compositionSink = nullptr;
   ITfComposition** m_composition = nullptr;
   ITfRange** m_range = nullptr;
 };

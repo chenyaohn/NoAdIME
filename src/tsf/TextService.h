@@ -16,6 +16,7 @@
 #include <memory>
 
 #include "common/Types.h"
+#include "common/Settings.h"
 #include "core/query/QueryService.h"
 #include "tsf/CompositionSession.h"
 #include "tsf/KeyHandler.h"
@@ -97,6 +98,7 @@ class TextService final : public ITfTextInputProcessorEx,
   /// 读取/写入中英态 compartment。
   void ReadModeFromCompartment() noexcept;
   void WriteModeToCompartment() noexcept;
+  void ReloadSettings() noexcept;
 
   [[nodiscard]] ui::CandidateWindow& Window() noexcept { return m_window; }
 
@@ -108,7 +110,9 @@ class TextService final : public ITfTextInputProcessorEx,
   // 把宿主给的指针直接交给 `ResetAfterExternalTermination`，由会话内部比对，
   // 这样"谁是我们的 composition"只有一个判断点，不会出现两份状态分叉。
 
-  DWORD m_keySinkCookie = TF_INVALID_COOKIE;
+  // 按键 sink 走 ITfKeystrokeMgr::AdviseKeyEventSink，按 client id 登记，
+  // **不返回 cookie**，因此这里只记"是否已登记"。
+  bool m_keySinkAdvised = false;
   DWORD m_focusSinkCookie = TF_INVALID_COOKIE;
   DWORD m_compartmentSinkCookie = TF_INVALID_COOKIE;
 
@@ -117,6 +121,7 @@ class TextService final : public ITfTextInputProcessorEx,
   bool m_shiftPending = false;
   bool m_shiftDirty = false;
   DWORD m_shiftDownTick = 0;
+  InputSettings m_settings;
 
   CompositionSession m_session;
   std::unique_ptr<core::QueryService> m_query;

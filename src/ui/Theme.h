@@ -23,7 +23,6 @@ struct ThemeColors {
   u32 border = 0;
   u32 text = 0;
   u32 indexText = 0;
-  u32 badge = 0;
   u32 highlight = 0;
   u32 highlightText = 0;
   u32 shadow = 0;
@@ -41,7 +40,6 @@ struct ThemeMetrics {
   int fontPx = 0;
   int borderPx = 0;
   int pagerGap = 0;
-  int badgeTopOffset = 0;
 };
 
 /// 固定主题（硬编码，P0-07 / 8.2）。

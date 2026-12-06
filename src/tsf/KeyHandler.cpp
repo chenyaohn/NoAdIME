@@ -203,9 +203,13 @@ wchar_t KeyHandler::MapPunct(wchar_t ascii) noexcept {
 KeyAction KeyHandler::DecideSemicolon(const KeyState& state) noexcept {
   // ── 分支 1（A6）：编码长度为奇数 且 `(末位键, ';')` 构成合法音节 → 进编码。
   //    判定只用 `ShuangpinFinalOk`（一次矩阵下标）：不拼串、不分配。
-  if (state.codeLen > 0 && (state.codeLen % 2) == 1 && state.scheme != nullptr &&
+  if (state.shuangpinEnabled && state.codeLen > 0 && (state.codeLen % 2) == 1 &&
+      state.scheme != nullptr &&
       state.scheme->ShuangpinFinalOk(state.lastKey)) {
     return KeyAction::AppendCode;
+  }
+  if (!state.chinesePunctuation) {
+    return KeyAction::Pass;
   }
 
   // ── 分支 4：中文态 + 编码为空 → 直接上屏 `；`，不建 composition。
@@ -273,7 +277,10 @@ KeyAction KeyHandler::Decide(const KeyInput& input, const KeyState& state) noexc
 
   switch (input.vk) {
     case VK_SPACE:
-      return state.composing ? KeyAction::CommitSpace : KeyAction::Pass;
+      if (!state.composing) {
+        return KeyAction::Pass;
+      }
+      return state.candidateCount > 0 ? KeyAction::CommitSpace : KeyAction::CommitRawCode;
     case VK_RETURN:
       // 补充规则 3：编码空时放行回车，不吞。
       return state.composing ? KeyAction::CommitEnter : KeyAction::Pass;
@@ -299,6 +306,9 @@ KeyAction KeyHandler::Decide(const KeyInput& input, const KeyState& state) noexc
   // ── 标点（Q-1）：三支语义与 A6 一致 —— 处理结束后编码串必为空。
   wchar_t ascii = 0;
   if (TryPunctAscii(input, &ascii)) {
+    if (!state.chinesePunctuation) {
+      return KeyAction::Pass;
+    }
     if (!state.composing) {
       return KeyAction::PunctConvert;
     }

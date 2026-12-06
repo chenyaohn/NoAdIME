@@ -32,6 +32,7 @@ constexpr wchar_t kDictNotesName[] = L"BUILD-NOTES.txt";
 constexpr wchar_t kUserDictName[] = L"user.dict";
 constexpr wchar_t kUserFreqName[] = L"userfreq.bin";
 constexpr wchar_t kPhrasesName[] = L"custom_phrases.txt";
+constexpr wchar_t kSettingsName[] = L"settings.ini";
 constexpr wchar_t kBuildVerName[] = L"build.ver";
 
 std::mutex g_cacheMutex;
@@ -50,6 +51,7 @@ void DeriveDataPaths(DataPaths& paths) noexcept {
   paths.userDict = JoinPath(JoinPath(paths.dataRoot, kDictDirName), kUserDictName);
   paths.userFreq = JoinPath(paths.dataDir, kUserFreqName);
   paths.phrases = JoinPath(paths.dataDir, kPhrasesName);
+  paths.settings = JoinPath(paths.dataDir, kSettingsName);
 }
 
 }  // namespace

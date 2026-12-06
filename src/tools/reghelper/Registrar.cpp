@@ -9,6 +9,7 @@
 
 #include "tools/reghelper/Registrar.h"
 
+#include <msctf.h>
 #include <shlobj.h>
 #include <windows.h>
 
@@ -19,6 +20,251 @@
 namespace noadime {
 namespace reghelper {
 namespace {
+
+/// COM 以 STA 初始化；实际进程若已以其他模式初始化，仍可使用已存在的套间。
+class ComApartment {
+ public:
+  ComApartment() noexcept {
+    const HRESULT hr = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    m_usable = SUCCEEDED(hr);
+    m_uninitialize = m_usable;
+  }
+
+  ~ComApartment() {
+    if (m_uninitialize) {
+      ::CoUninitialize();
+    }
+  }
+
+  ComApartment(const ComApartment&) = delete;
+  ComApartment& operator=(const ComApartment&) = delete;
+
+  [[nodiscard]] bool Usable() const noexcept { return m_usable; }
+
+ private:
+  bool m_usable = false;
+  bool m_uninitialize = false;
+};
+
+/// 64 位系统只由 64 位助手登记系统级 Profile；32 位系统由唯一的 x86 助手登记。
+/// 这样安装器照常运行两套助手时，不会对同一 Profile 做两次注册/注销。
+bool IsNativeRegistrationProcess() noexcept {
+#if defined(_WIN64)
+  return true;
+#else
+  BOOL wow64 = FALSE;
+  return ::IsWow64Process(::GetCurrentProcess(), &wow64) != FALSE && wow64 == FALSE;
+#endif
+}
+
+bool IsDuplicateRegistration(HRESULT hr) noexcept {
+  return hr == S_FALSE || hr == HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS);
+}
+
+bool WriteCurrentUserDword(const wchar_t* subKey, const wchar_t* valueName,
+                           DWORD value) noexcept {
+  HKEY key = nullptr;
+  if (::RegCreateKeyExW(HKEY_CURRENT_USER, subKey, 0, nullptr, 0, KEY_READ | KEY_WRITE, nullptr,
+                        &key, nullptr) != ERROR_SUCCESS) {
+    return false;
+  }
+  DWORD existing = 0;
+  DWORD bytes = sizeof(existing);
+  DWORD type = 0;
+  const LSTATUS readStatus = ::RegQueryValueExW(key, valueName, nullptr, &type,
+                                                reinterpret_cast<LPBYTE>(&existing), &bytes);
+  if (readStatus == ERROR_SUCCESS && type == REG_DWORD && existing == value) {
+    ::RegCloseKey(key);
+    return true;
+  }
+  const LSTATUS status = ::RegSetValueExW(key, valueName, 0, REG_DWORD,
+                                          reinterpret_cast<const BYTE*>(&value), sizeof(value));
+  ::RegCloseKey(key);
+  return status == ERROR_SUCCESS;
+}
+
+bool VerifyCurrentUserDword(const wchar_t* subKey, const wchar_t* valueName,
+                            DWORD expected) noexcept {
+  HKEY key = nullptr;
+  if (::RegOpenKeyExW(HKEY_CURRENT_USER, subKey, 0, KEY_READ, &key) != ERROR_SUCCESS) {
+    return false;
+  }
+  DWORD value = 0;
+  DWORD bytes = sizeof(value);
+  DWORD type = 0;
+  const LSTATUS status = ::RegQueryValueExW(key, valueName, nullptr, &type,
+                                            reinterpret_cast<LPBYTE>(&value), &bytes);
+  ::RegCloseKey(key);
+  return status == ERROR_SUCCESS && type == REG_DWORD && value == expected;
+}
+
+void DeleteCurrentUserValue(const wchar_t* subKey, const wchar_t* valueName) noexcept {
+  HKEY key = nullptr;
+  if (::RegOpenKeyExW(HKEY_CURRENT_USER, subKey, 0, KEY_SET_VALUE, &key) == ERROR_SUCCESS) {
+    ::RegDeleteValueW(key, valueName);
+    ::RegCloseKey(key);
+  }
+}
+
+bool RegisterProfileWithTsfApi(const std::wstring& installDir) noexcept {
+  if (!IsNativeRegistrationProcess()) {
+    return true;
+  }
+  ComApartment apartment;
+  if (!apartment.Usable()) {
+    NA_LOG_E(ErrorCode::InstallRegisterFailed, "TSF profile registration: COM unavailable");
+    return false;
+  }
+
+  // 类别由 CategoryMgr 登记，避免手写 `Category\Item` 的私有不完整布局。
+  ITfCategoryMgr* categoryMgr = nullptr;
+  HRESULT hr = ::CoCreateInstance(CLSID_TF_CategoryMgr, nullptr, CLSCTX_INPROC_SERVER,
+                                  IID_ITfCategoryMgr, reinterpret_cast<void**>(&categoryMgr));
+  if (FAILED(hr) || categoryMgr == nullptr) {
+    NA_LOG_EC(ErrorCode::InstallRegisterFailed, "category manager unavailable", "hr",
+              static_cast<long long>(hr));
+    return false;
+  }
+  for (const GUID& category : {kCatTipKeyboardValue, kCatDisplayAttributeProviderValue}) {
+    hr = categoryMgr->RegisterCategory(kTipClsidValue, category, kTipClsidValue);
+    if (FAILED(hr) && !IsDuplicateRegistration(hr)) {
+      categoryMgr->Release();
+      NA_LOG_EC(ErrorCode::InstallRegisterFailed, "TSF category registration failed", "hr",
+                static_cast<long long>(hr));
+      return false;
+    }
+  }
+  categoryMgr->Release();
+
+  ITfInputProcessorProfileMgr* profileMgr = nullptr;
+  hr = ::CoCreateInstance(CLSID_TF_InputProcessorProfiles, nullptr, CLSCTX_INPROC_SERVER,
+                          IID_ITfInputProcessorProfileMgr,
+                          reinterpret_cast<void**>(&profileMgr));
+  if (FAILED(hr) || profileMgr == nullptr) {
+    NA_LOG_EC(ErrorCode::InstallRegisterFailed, "TSF profile manager unavailable", "hr",
+              static_cast<long long>(hr));
+    return false;
+  }
+
+  // 已存在的 Profile 不删除重建：直接注册表项已刷新描述/图标，删除反而会在
+  // 后续注册失败时丢失升级前状态。仅首次安装时调用 RegisterProfile。
+  TF_INPUTPROCESSORPROFILE existing{};
+  hr = profileMgr->GetProfile(TF_PROFILETYPE_INPUTPROCESSOR, kChineseLangId, kTipClsidValue,
+                              kProfileGuidValue, nullptr, &existing);
+  if (FAILED(hr)) {
+    const std::wstring iconPath = JoinPath(installDir, kIconFileName);
+    hr = profileMgr->RegisterProfile(
+        kTipClsidValue, kChineseLangId, kProfileGuidValue, kProfileDescription,
+        static_cast<ULONG>(::wcslen(kProfileDescription)), iconPath.c_str(),
+        static_cast<ULONG>(iconPath.size()), 0, nullptr, 0, TRUE, 0);
+  }
+  profileMgr->Release();
+  if (FAILED(hr)) {
+    NA_LOG_EC(ErrorCode::InstallRegisterFailed, "TSF profile registration failed", "hr",
+              static_cast<long long>(hr));
+    return false;
+  }
+
+  // RegisterProfile 负责系统定义；EnableLanguageProfile 负责当前用户语言列表。
+  ITfInputProcessorProfiles* profiles = nullptr;
+  hr = ::CoCreateInstance(CLSID_TF_InputProcessorProfiles, nullptr, CLSCTX_INPROC_SERVER,
+                          IID_ITfInputProcessorProfiles, reinterpret_cast<void**>(&profiles));
+  if (FAILED(hr) || profiles == nullptr) {
+    NA_LOG_EC(ErrorCode::InstallRegisterFailed, "input processor profiles unavailable", "hr",
+              static_cast<long long>(hr));
+    return false;
+  }
+  BOOL enabled = FALSE;
+  hr = profiles->IsEnabledLanguageProfile(kTipClsidValue, kChineseLangId, kProfileGuidValue,
+                                          &enabled);
+  if (FAILED(hr) || enabled == FALSE) {
+    hr = profiles->EnableLanguageProfile(kTipClsidValue, kChineseLangId, kProfileGuidValue, TRUE);
+  }
+  profiles->Release();
+  if (FAILED(hr)) {
+    NA_LOG_EC(ErrorCode::InstallRegisterFailed, "enable TSF profile failed", "hr",
+              static_cast<long long>(hr));
+    return false;
+  }
+  // Win10/11 的语言条以 `InputMethodTips` 为最终安装集合。TSF 的
+  // IsEnabledLanguageProfile 可能已返回 TRUE，而该值仍不存在。
+  if (!WriteCurrentUserDword(kUserLanguageProfileKey, kUserInputMethodTip, 1)) {
+    NA_LOG_E(ErrorCode::InstallRegisterFailed,
+             "current user InputMethodTips registration failed");
+    return false;
+  }
+  return true;
+}
+
+void UnregisterProfileWithTsfApi() noexcept {
+  if (!IsNativeRegistrationProcess()) {
+    return;
+  }
+  ComApartment apartment;
+  if (!apartment.Usable()) {
+    return;
+  }
+
+  ITfInputProcessorProfiles* profiles = nullptr;
+  HRESULT hr = ::CoCreateInstance(CLSID_TF_InputProcessorProfiles, nullptr, CLSCTX_INPROC_SERVER,
+                                  IID_ITfInputProcessorProfiles, reinterpret_cast<void**>(&profiles));
+  if (SUCCEEDED(hr) && profiles != nullptr) {
+    profiles->EnableLanguageProfile(kTipClsidValue, kChineseLangId, kProfileGuidValue, FALSE);
+    profiles->Release();
+  }
+
+  ITfInputProcessorProfileMgr* profileMgr = nullptr;
+  hr = ::CoCreateInstance(CLSID_TF_InputProcessorProfiles, nullptr, CLSCTX_INPROC_SERVER,
+                          IID_ITfInputProcessorProfileMgr,
+                          reinterpret_cast<void**>(&profileMgr));
+  if (SUCCEEDED(hr) && profileMgr != nullptr) {
+    profileMgr->UnregisterProfile(kTipClsidValue, kChineseLangId, kProfileGuidValue, 0);
+    profileMgr->Release();
+  }
+
+  ITfCategoryMgr* categoryMgr = nullptr;
+  hr = ::CoCreateInstance(CLSID_TF_CategoryMgr, nullptr, CLSCTX_INPROC_SERVER, IID_ITfCategoryMgr,
+                          reinterpret_cast<void**>(&categoryMgr));
+  if (SUCCEEDED(hr) && categoryMgr != nullptr) {
+    for (const GUID& category : {kCatTipKeyboardValue, kCatDisplayAttributeProviderValue}) {
+      categoryMgr->UnregisterCategory(kTipClsidValue, category, kTipClsidValue);
+    }
+    categoryMgr->Release();
+  }
+  DeleteCurrentUserValue(kUserLanguageProfileKey, kUserInputMethodTip);
+}
+
+bool VerifyProfileWithTsfApi() noexcept {
+  if (!IsNativeRegistrationProcess()) {
+    return true;
+  }
+  ComApartment apartment;
+  if (!apartment.Usable()) {
+    return false;
+  }
+  ITfInputProcessorProfiles* profiles = nullptr;
+  const HRESULT hr =
+      ::CoCreateInstance(CLSID_TF_InputProcessorProfiles, nullptr, CLSCTX_INPROC_SERVER,
+                         IID_ITfInputProcessorProfiles, reinterpret_cast<void**>(&profiles));
+  if (FAILED(hr) || profiles == nullptr) {
+    return false;
+  }
+  BOOL enabled = FALSE;
+  const HRESULT enabledHr = profiles->IsEnabledLanguageProfile(
+      kTipClsidValue, kChineseLangId, kProfileGuidValue, &enabled);
+  profiles->Release();
+  if (FAILED(enabledHr) || enabled == FALSE) {
+    NA_LOG_EC(ErrorCode::InstallRegisterFailed, "TSF profile not enabled for current user", "hr",
+              static_cast<long long>(enabledHr));
+    return false;
+  }
+  if (!VerifyCurrentUserDword(kUserLanguageProfileKey, kUserInputMethodTip, 1)) {
+    NA_LOG_E(ErrorCode::InstallRegisterFailed,
+             "TSF profile is enabled but missing from current user input methods");
+    return false;
+  }
+  return true;
+}
 
 /// 本进程位宽对应的 DLL 名（2.6 产物命名）。
 const wchar_t* OwnDllName() noexcept {
@@ -217,12 +463,17 @@ ErrorCode Registrar::Register(const std::wstring& installDir) noexcept {
     Rollback();
     return ErrorCode::InstallRegisterFailed;
   }
+  if (!RegisterProfileWithTsfApi(installDir)) {
+    Rollback();
+    return ErrorCode::InstallRegisterFailed;
+  }
   NotifyShell();
   return ErrorCode::Ok;
 }
 
 ErrorCode Registrar::Unregister() noexcept {
   // 本视图 + 另两个 WOW64 视图都要清（A3：注销/重启后残留为 0）。
+  UnregisterProfileWithTsfApi();
   DeleteAllKeys();
   NotifyShell();
   return ErrorCode::Ok;
@@ -275,6 +526,9 @@ ErrorCode Registrar::Verify(const std::wstring& installDir) noexcept {
   if (dictBytes == 0) {
     NA_LOG_EP(ErrorCode::InstallFileOpFailed, "dictionary is empty", mainDict.c_str());
     return ErrorCode::InstallFileOpFailed;
+  }
+  if (!VerifyProfileWithTsfApi()) {
+    return ErrorCode::InstallRegisterFailed;
   }
   return ErrorCode::Ok;
 }

@@ -223,6 +223,10 @@ NA_TEST_CASE(keysink_backspace_space_enter_escape) {
   NA_CHECK(KeyHandler::Decide(key, composing) == KeyAction::CommitSpace);
   NA_CHECK(KeyHandler::Decide(key, idle) == KeyAction::Pass);
 
+  // 有编码但没有任何候选：空格上屏原始编码，不把空格交给宿主。
+  const KeyState composingNoCandidates = ChineseState(4, 'g', 0);
+  NA_CHECK(KeyHandler::Decide(key, composingNoCandidates) == KeyAction::CommitRawCode);
+
   key.vk = VK_RETURN;
   NA_CHECK(KeyHandler::Decide(key, composing) == KeyAction::CommitEnter);
   NA_CHECK(KeyHandler::Decide(key, idle) == KeyAction::Pass);

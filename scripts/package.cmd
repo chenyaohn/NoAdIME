@@ -152,6 +152,6 @@ if not "%RC%"=="0" (
 )
 
 call "%ROOT%\scripts\sign.cmd"
-echo [package] ok: %ROOT%\dist\NoAdIME-1.0.0-setup.exe
+echo [package] ok: %ROOT%\dist\NoAdIME-1.1.0-setup.exe
 popd
 exit /b 0

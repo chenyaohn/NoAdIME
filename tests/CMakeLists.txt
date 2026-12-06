@@ -20,6 +20,8 @@ add_executable(noadime-tests
   test_phrase.cpp
   test_keysink.cpp
   test_paths.cpp
+  test_settings.cpp
+  test_candidate_window.cpp
   # QA 阶段一对抗性补测（docs/qa-report-phase1.md §4）：五分支边界矩阵、
   # 双拼 `ing` 与分号交互、D11 双路径键集与去重/排序、无堆分配、长度边界。
   test_qa_adversarial.cpp
@@ -41,7 +43,7 @@ target_include_directories(noadime-tests PRIVATE
 )
 
 target_link_libraries(noadime-tests PRIVATE
-  noadime::core
+  noadime::ui
   noadime::common
   user32
 )

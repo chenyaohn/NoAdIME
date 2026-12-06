@@ -15,6 +15,7 @@
 #include "common/Log.h"
 #include "common/Utf.h"
 #include "tsf/ContextEdit.h"
+#include "tsf/TsfUtil.h"
 #include "ui/CandidateWindow.h"
 
 namespace noadime {
@@ -40,9 +41,11 @@ CompositionSession::~CompositionSession() noexcept {
   Detach();
 }
 
-void CompositionSession::Attach(ITfContext* context, TfClientId clientId) noexcept {
+void CompositionSession::Attach(ITfContext* context, TfClientId clientId,
+                                ITfCompositionSink* compositionSink) noexcept {
   if (m_context == context) {
     m_clientId = clientId;
+    m_compositionSink = compositionSink;
     return;
   }
   Detach();
@@ -51,6 +54,7 @@ void CompositionSession::Attach(ITfContext* context, TfClientId clientId) noexce
   }
   m_context = context;
   m_clientId = clientId;
+  m_compositionSink = compositionSink;
 }
 
 void CompositionSession::Detach() noexcept {
@@ -66,6 +70,7 @@ void CompositionSession::Detach() noexcept {
     m_context->Release();
     m_context = nullptr;
   }
+  m_compositionSink = nullptr;
   Reset();
 }
 
@@ -120,7 +125,8 @@ void CompositionSession::HideWindow(ui::CandidateWindow& window) noexcept {
   window.Hide();
 }
 
-void CompositionSession::Refresh(core::QueryService& query, ui::CandidateWindow& window) noexcept {
+void CompositionSession::Refresh(core::QueryService& query, ui::CandidateWindow& window,
+                                 const InputSettings& settings) noexcept {
   if (m_context == nullptr) {
     return;
   }
@@ -128,9 +134,11 @@ void CompositionSession::Refresh(core::QueryService& query, ui::CandidateWindow&
     // 编码已空：结束 composition 并隐藏窗（E-12）。
     EditRequest cancel;
     cancel.kind = EditRequest::Kind::Cancel;
-    const HRESULT hr = ContextEdit::Run(m_context, m_clientId, &cancel, &m_composition, &m_range);
+    const HRESULT hr = ContextEdit::Run(m_context, m_clientId, &cancel, m_compositionSink,
+                                        &m_composition, &m_range);
     if (FAILED(hr)) {
-      NA_LOG_EC(ErrorCode::Oom, "cancel composition failed", "hr", static_cast<long long>(hr));
+      NA_LOG_EC(ErrorCode::CompositionFailed, "cancel composition failed", "hr",
+                static_cast<long long>(hr));
     }
     Reset();
     HideWindow(window);
@@ -142,10 +150,12 @@ void CompositionSession::Refresh(core::QueryService& query, ui::CandidateWindow&
   request.kind = EditRequest::Kind::StartOrUpdate;
   request.code.assign(m_code, static_cast<std::size_t>(m_codeLen));
   const HRESULT hr =
-      ContextEdit::Run(m_context, m_clientId, &request, &m_composition, &m_range);
+      ContextEdit::Run(m_context, m_clientId, &request, m_compositionSink, &m_composition,
+                       &m_range);
   if (FAILED(hr)) {
     // 会话失败：无候选、不上屏，不改宿主内容（2.5 第 7 条）。
-    NA_LOG_EC(ErrorCode::Oom, "update composition failed", "hr", static_cast<long long>(hr));
+    NA_LOG_EC(ErrorCode::CompositionFailed, "update composition failed", "hr",
+              static_cast<long long>(hr));
     Reset();
     HideWindow(window);
     return;
@@ -167,7 +177,7 @@ void CompositionSession::Refresh(core::QueryService& query, ui::CandidateWindow&
     return;
   }
   const POINT anchor{m_caretValid ? m_caret.left : 0, m_caretValid ? m_caret.bottom : 0};
-  window.Show(m_candidates, m_page, m_highlight, anchor, true);
+  window.Show(m_candidates, m_page, m_highlight, anchor, true, settings);
 }
 
 const core::Candidate* CompositionSession::Highlighted() const noexcept {
@@ -203,14 +213,38 @@ bool CompositionSession::CommitVia(core::QueryService& query) noexcept {
   }
   const core::Candidate committed = *candidate;
   const HRESULT hr =
-      ContextEdit::Run(m_context, m_clientId, &request, &m_composition, &m_range);
+      ContextEdit::Run(m_context, m_clientId, &request, m_compositionSink, &m_composition,
+                       &m_range);
   if (FAILED(hr)) {
-    NA_LOG_EC(ErrorCode::Oom, "commit failed", "hr", static_cast<long long>(hr));
+    NA_LOG_EC(ErrorCode::CompositionFailed, "commit failed", "hr",
+              static_cast<long long>(hr));
     Reset();
     return false;
   }
   Reset();
   query.OnCandidateCommitted(committed);
+  return true;
+}
+
+bool CompositionSession::CommitRawCodeVia() noexcept {
+  if (m_context == nullptr || m_codeLen <= 0) {
+    return false;
+  }
+  EditRequest request;
+  request.kind = EditRequest::Kind::Commit;
+  wchar_t raw[kMaxCodeLen + 1]{};
+  TsfUtil::CodeToWide(Code(), raw, kMaxCodeLen + 1);
+  request.text.assign(raw);
+  const HRESULT hr =
+      ContextEdit::Run(m_context, m_clientId, &request, m_compositionSink, &m_composition,
+                       &m_range);
+  if (FAILED(hr)) {
+    NA_LOG_EC(ErrorCode::CompositionFailed, "commit raw code failed", "hr",
+              static_cast<long long>(hr));
+    Reset();
+    return false;
+  }
+  Reset();
   return true;
 }
 
@@ -232,9 +266,11 @@ bool CompositionSession::CommitThenPunct(wchar_t punct, core::QueryService& quer
   }
   const core::Candidate committed = *candidate;
   const HRESULT hr =
-      ContextEdit::Run(m_context, m_clientId, &request, &m_composition, &m_range);
+      ContextEdit::Run(m_context, m_clientId, &request, m_compositionSink, &m_composition,
+                       &m_range);
   if (FAILED(hr)) {
-    NA_LOG_EC(ErrorCode::Oom, "commit+punct failed", "hr", static_cast<long long>(hr));
+    NA_LOG_EC(ErrorCode::CompositionFailed, "commit+punct failed", "hr",
+              static_cast<long long>(hr));
     Reset();
     return false;
   }
@@ -254,9 +290,11 @@ bool CompositionSession::ClearThenPunct(wchar_t punct) noexcept {
     request.kind = EditRequest::Kind::ClearThenPunct;
     request.punct = punct;
     const HRESULT hr =
-        ContextEdit::Run(m_context, m_clientId, &request, &m_composition, &m_range);
+        ContextEdit::Run(m_context, m_clientId, &request, m_compositionSink, &m_composition,
+                         &m_range);
     if (FAILED(hr)) {
-      NA_LOG_EC(ErrorCode::Oom, "clear+punct failed", "hr", static_cast<long long>(hr));
+      NA_LOG_EC(ErrorCode::CompositionFailed, "clear+punct failed", "hr",
+                static_cast<long long>(hr));
       Reset();
       return false;
     }
@@ -275,9 +313,11 @@ bool CompositionSession::InsertPlain(wchar_t punct) noexcept {
   request.kind = EditRequest::Kind::InsertPlain;
   request.text.assign(1, punct);
   const HRESULT hr =
-      ContextEdit::Run(m_context, m_clientId, &request, &m_composition, &m_range);
+      ContextEdit::Run(m_context, m_clientId, &request, m_compositionSink, &m_composition,
+                       &m_range);
   if (FAILED(hr)) {
-    NA_LOG_EC(ErrorCode::Oom, "insert punct failed", "hr", static_cast<long long>(hr));
+    NA_LOG_EC(ErrorCode::CompositionFailed, "insert punct failed", "hr",
+              static_cast<long long>(hr));
     return false;
   }
   return true;
@@ -288,9 +328,11 @@ void CompositionSession::CancelVia() noexcept {
     EditRequest request;
     request.kind = EditRequest::Kind::Cancel;
     const HRESULT hr =
-        ContextEdit::Run(m_context, m_clientId, &request, &m_composition, &m_range);
+        ContextEdit::Run(m_context, m_clientId, &request, m_compositionSink, &m_composition,
+                         &m_range);
     if (FAILED(hr)) {
-      NA_LOG_EC(ErrorCode::Oom, "cancel failed", "hr", static_cast<long long>(hr));
+      NA_LOG_EC(ErrorCode::CompositionFailed, "cancel failed", "hr",
+                static_cast<long long>(hr));
     }
   }
   Reset();

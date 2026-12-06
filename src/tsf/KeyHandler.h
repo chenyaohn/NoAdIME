@@ -40,6 +40,8 @@ struct KeyState {
   bool composing = false;  ///< 编码非空
   int candidateCount = 0;
   bool shiftPending = false;  ///< 已按 Shift 未放
+  bool chinesePunctuation = true;  ///< 设置：中文标点全角化
+  bool shuangpinEnabled = true;    ///< 设置：双拼查询与 `;` 的 `ing` 键是否启用
   int page = 0;
   int totalPages = 0;
   bool caretAboveOk = true;  ///< 供 UI 决定翻转（不影响按键结论）
@@ -61,6 +63,7 @@ enum class KeyAction : u8 {
   CommitFirst,              ///< 上屏高亮候选（默认第 1 位）
   CommitDigit,              ///< 按序号上屏
   CommitSpace,              ///< 空格上屏
+  CommitRawCode,            ///< 无候选时空格上屏原始编码
   CommitEnter,              ///< 回车上屏
   Cancel,                   ///< Esc：删编码、EndComposition、隐藏窗、不上屏
   Backspace,                ///< 删末位
@@ -82,7 +85,7 @@ class KeyHandler {
   /// 决策入口。`vk` 取 Win32 虚拟键码（字母用 `'A'`..`'Z'`，数字用 `'0'`..`'9'`）。
   [[nodiscard]] static KeyAction Decide(const KeyInput& input, const KeyState& state) noexcept;
 
-  /// Q-1 固定映射（半角 ASCII → 全角中文标点）。集合硬编码，不提供配置（P0-07）。
+  /// Q-1 固定映射（半角 ASCII → 全角中文标点）。映射集合固定，全角化开关可配置。
   [[nodiscard]] static wchar_t MapPunct(wchar_t ascii) noexcept;
 
   /// `;` 的五分支判定（A6）。`Decide` 内部分派到此处，亦单独暴露给单测。

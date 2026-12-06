@@ -3,10 +3,10 @@
 | 项 | 内容 |
 |---|---|
 | 文档类型 | 系统架构设计 + 实现任务分解 |
-| 文档版本 | v1.6（新增 **D15** 页数学纯函数 `src/tsf/PageMath.h`、**D16** 取词哈希强校验、**D17** 音节表 410/412 → **415**、**D18** A2 分子口径 `parsed`；v1.5 已含 **4.7 词源文件格式契约**（D13）；A6 分支 1 的候选语义与歧义优先级原则定案（D12）；勘误 `xian` 双路示例（D14）；此前 v1.4 已把分号规则统一为五分支并冻结；编号 D1~D18 / A1~A6 / U1~U6 / R1~R10） |
+| 文档版本 | v1.8（新增 **D24** 受限设置面板；v1.7 已含 D23 的 Profile 安装闭环与 composition 修复；编号 D1~D24 / A1~A6 / U1~U6 / R1~R10） |
 | 需求基线 | `REQUIREMENTS.md` v1.6（最终权威） |
-| 产品输入 | `docs/PRD.md` v1.0（P0 56 / P1 7 / P2 3，Q-1~Q-7 默认决策已采纳） |
-| 决策台账 | **`docs/DECISIONS.md`**（D1~D18 架构决策 + A1~A6 裁决 + U1~U6 措辞/判据解释，含日期与影响范围；与 PRD 冲突时以台账为准） |
+| 产品输入 | `docs/PRD.md` v1.4（含受限设置面板修订） |
+| 决策台账 | **`docs/DECISIONS.md`**（D1~D24 架构决策 + A1~A6 裁决 + U1~U6 措辞/判据解释，含日期与影响范围；与 PRD 冲突时以台账为准） |
 | 许可证 | GPL-3.0-only |
 | 目标平台 | Windows 10 22H2 / Windows 11，x86 + x64 |
 | 技术栈 | C++20 + Win32 + TSF（COM），静态 CRT，CMake + Ninja + MSVC |
@@ -51,13 +51,14 @@ NoAdIME 是"一个 COM 进程内服务器 + 一组离线工具"的组合，不�
 | M3 文本服务 | `src/tsf` | DLL ×2 | COM/TIP 实现、按键决策、composition 管理、把候选交给 UI | 不实现候选窗绘制、不做词典解析 |
 | M4 候选窗 | `src/ui` | 静态库（并入 M3） | 分层窗口、布局、DPI/多屏定位、高对比度 | 不读编码、不持有业务状态，纯渲染 |
 | M5 词典工具 | `src/tools/dictc` | EXE | 解析/校验/预览/编译/原子替换/热加载通知 | 无 GUI、无网络 |
-| M6 注册助手 | `src/tools/reghelper` | EXE ×2 | 写/删 COM·TIP·Profile 注册表项，幂等 | 不复制文件、不写用户数据 |
+| M6 注册助手 | `src/tools/reghelper` | EXE ×2 | 写/删 COM·TIP 注册表项，调用 TSF Category/Profile API 并维护当前用户输入法集合 | 不复制文件、不写业务用户数据 |
 | M7 安装器 | `installer` | NSIS 脚本 | 路径校验、分阶段落盘、事务回滚、卸载二次确认 | 不实现注册逻辑（委托 M6） |
 | M8 数据构建 | `scripts` + M5 | 脚本 | 拉取上游词库、编译 `main.dict`、体积报告（目标值 + 豁免，不做裁剪） | 不 vendor 大文本词库进仓库 |
+| M9 设置程序 | `src/tools/settings` | EXE | 编辑 D24 白名单设置并原子保存 `settings.ini` | 不编辑键位表、不联网、不管理词库 |
 
 依赖方向严格单向：`M3 → M4 → M2 → M1`，`M5 → M2 → M1`，`M6 → M1`。M2 与 M4 互不依赖（UI 只接收 `CandidateList` 值对象）。
 
-### 1.3 关键架构决策（D1~D18）
+### 1.3 关键架构决策（D1~D24）
 
 | 编号 | 决策 | 理由 | 代价 / 风险 |
 |---|---|---|---|
@@ -67,11 +68,11 @@ NoAdIME 是"一个 COM 进程内服务器 + 一组离线工具"的组合，不�
 | D4 | 拼音索引键 = **无分隔符的全拼字母串**（如 `nihaoshijie`），哈希 O(1) | 分段歧义（xian=xi+an / xian）自动消解，一次哈希出全部候选 | 末音节部分输入需枚举补全（≤ 26 次哈希，已量化） |
 | D5 | 用户词频独立文件、按 code_hash 分块排序、存词条文本 | 支持"稀有词被用户高频选中后跃居首屏"（P0-23），且升级词库不丢 | 文件稍大（≤ 4 MB），写入需延迟合并 |
 | D6 | 候选窗 = 分层窗口 + GDI+ 绘到 ARGB DIB + `UpdateLayeredWindow` | 圆角/阴影/每像素 alpha 一步到位；无 D2D 设备丢失与 DPI 失配风险 | 每次刷新整幅重绘（窗口 < 700×48 px，代价可忽略）；无 ClearType（见 8.3） |
-| D7 | 安装注册走**直接写注册表 + 双视图显式标志**，不用 `regsvr32`、不用 COM API 跨位数 | 单进程即可写 32/64 两视图，事务边界清晰，可精确回滚 | 需用真实系统验证注册项最小集（见 17.1-R2） |
+| D7 | 安装注册走**直接写双视图注册表 + 原生位宽 TSF Profile API**，不用 `regsvr32`、不跨位数调用 TSF API | 注册表负责 COM/双视图，原生助手负责系统 Profile 与当前用户语言集合，事务仍集中在 M6 | 需同时校验 HKLM、TSF Profile 与 `InputMethodTips`（见 17.1-R2） |
 | D8 | 安装器用 **NSIS**（zlib/libpng）而非 Inno Setup | Inno Setup 自带许可非 GPL 兼容，分发安装包时与 GPL-3.0-only 有解释成本；NSIS 为 zlib/libpng，兼容且可脚本化 | NSIS 页面/回滚逻辑需手写（工作量已计入 T05） |
 | D9 | 第三方依赖为零；仅用 OS 自带 `gdiplus/tsf/ole32/shlwapi/shell32/version/uuid` | N-23/N-24/N-26 硬约束 | 无 |
 | D10 | 一切异常"静默降级 + 错误码日志"，仅安装/卸载/删词频允许交互 | PRD 6 节统一原则 | 需在 COM 边界做 SEH 兜底（见 3.2） |
-| **D11** | **全拼与双拼**同时生效、**无方案开关**：同一编码串同时按两种方式解释（全拼字母串 + 双拼两键解码），两路候选都进 Tier 0 按权重合并，`origin` 仅作同权重时的次序键 | F-01/F-02 都是 P0 且 P0-07 禁止任何配置入口；若引入"全拼/双拼"开关就同时违反这两条。AC-03（`nihao`→你好）与 AC-04（双拼→你好）只能靠"双路解释"同时满足 | 双路解释可能带来少量"另一种解释"的额外候选（按权重排列，多数场景不冲突）；多一次哈希（约 +5 µs，9.4 节已计入）。缓解见 4.3 与 R10 |
+| **D11** | **全拼与双拼默认同时生效**：同一编码串同时按两种方式解释，两路候选进 Tier 0 按权重合并；D24 允许设置分别启用/停用一路，但至少保留一种 | 默认双路保证开箱即用；受限开关满足用户选择，不改变按键判定的纯函数性质 | 双路解释可能带来少量另一解释候选；多一次哈希（约 +5 µs） |
 
 ---
 
@@ -146,7 +147,8 @@ NoAdIME 是"一个 COM 进程内服务器 + 一组离线工具"的组合，不�
 | `a`–`z` | 英文态 | FALSE | — | 直通宿主，不产生 composition（P0-05） |
 | `1`–`9` | 有候选 | TRUE | TRUE | 选中对应序号并上屏 |
 | `0` / `1`–`9` | 无对应序号 | FALSE | — | 放行，不吞键（P0-31） |
-| `Space` | 编码非空 | TRUE | TRUE | 上屏高亮候选（默认第 1 位） |
+| `Space` | 编码非空 + 有候选 | TRUE | TRUE | 上屏高亮候选（默认第 1 位） |
+| `Space` | 编码非空 + 无候选 | TRUE | TRUE | 把原始编码作为正文上屏，不输入空格 |
 | `Enter` | 编码非空 | TRUE | TRUE | 上屏高亮候选 |
 | `Esc` | 编码非空 | TRUE | TRUE | 取消：删编码、EndComposition、隐藏窗、不上屏 |
 | `Backspace` | 编码非空 | TRUE | TRUE | 删末位并刷新候选；删空后隐藏候选窗（E-12） |
@@ -155,14 +157,14 @@ NoAdIME 是"一个 COM 进程内服务器 + 一组离线工具"的组合，不�
 | `←/→` | 有候选 | TRUE | TRUE | 移动高亮候选 |
 | 标点符号 | 中文态 | TRUE | TRUE | 有编码先提交首候选，再上屏全角映射结果（Q-1） |
 | 标点符号 | 英文态 | FALSE | — | 半角直通 |
-| `Shift` | 全程 | TRUE | FALSE | 只观察：按下记 `m_shiftDownTick`；抬起若未与任何其他键同时处于按下、且持续 < 1000 ms → 切换中英；切换不上屏（P0-04） |
+| `Shift` | 全程 | TRUE | FALSE | 只观察：按下记 `m_shiftDownTick`；`OnTestKeyUp` 对待决 Shift 返回 TRUE 以确保收到抬起；若未与任何其他键同按且持续 < 1000 ms → 切换中英；切换不上屏（P0-04） |
 | 其他（功能键、组合键） | — | FALSE | — | 放行 |
 
 补充规则：
 1. **Shift 判定"无其他键参与"**：Shift 按下期间收到任何其他 `OnKeyDown` → 置 `m_shiftDirty=true`，抬起时即使满足时长也不切换。用 `GetAsyncKeyState` 扫一遍常按修饰键作为双保险（防宿主吞掉某些键的 sink 回调）。
 2. **修饰键保护**：`Ctrl`/`Alt`/`Win` 处于按下状态时，除 Shift 外的所有键一律放行（不进入候选流程），避免破坏宿主快捷键。
 3. 中文态下 `Enter` 在"编码空"时放行（不吞回车）。
-4. 标点全角映射表为编译期常量，集合固定为 Q-1 所列常用集（`，。？！：；、「」『』（）《》〈〉…—·～`）与 `" '` 的成对转换；**不提供任何配置**（P0-07）。
+4. 标点全角映射表为编译期常量，集合固定为 Q-1 所列常用集；设置面板只允许整体开关全角化，不允许编辑映射。
 5. **分号规则（裁决 A6，2026-11-27；PRD v1.2 §5.2 与本条字面一致，本节为唯一实现口径）**：
    `;` 是搜狗双拼 `ing` 的韵母键（见 4.6），但**只有一个入口进编码**：**编码长度为奇数 且 `(末位键,';')` 构成合法音节**。穷尽分支如下（与上表逐行对应）：
 
@@ -196,14 +198,16 @@ NoAdIME 是"一个 COM 进程内服务器 + 一组离线工具"的组合，不�
 
 1. 首个字符到达：`ITfContext::RequestEditSession(TF_ES_SYNC|TF_ES_READWRITE, ...)` → 在 `ITfEditSession::DoEditSession` 内：
    - 取 `ITfInsertAtSelection` → `InsertTextAtSelection(ec, TF_IAS_QUERYONLY, NULL, 0)` 得到插入点 `ITfRange`；
-   - `ITfContextComposition::StartComposition(ec, range, this, &m_composition)`；
+   - `ITfContextOwnerCompositionServices::StartComposition(ec, range, this, &m_composition)`；
+     旧宿主未暴露扩展接口时回退到 `ITfContextComposition`。sink 必须是 TextService 的
+     `ITfCompositionSink`，不能传 `NULL`。
    - `ITfRange::SetText(ec, 0, code, len)` 写入**原始按键串**（双拼不解码，用户看到的是自己敲的键）；
    - `ITfRange::SetGUID(ec, TF_GUID_DISPLAY_ATTRIBUTE, GUID_NA_DISPLAYATTRIBUTE)` 加下划线属性；
    - `ITfContextView::GetTextExt(ec, range, &rc, &clipped)` 取光标矩形（用于候选窗定位）。
-2. 每次按键后：`SetText` 更新编码串 → 重新 `GetTextExt` → 刷新候选窗。
-3. 上屏：在**同一个同步编辑会话**内 `range->SetText(ec, 0, word, wordLen)` 后 `m_composition->EndComposition(ec)`；最后 `ReleaseComposition`。这样"删编码 + 上屏词"是一次原子编辑，宿主 Undo 栈只留一步。
+2. 每次按键后：`SetText` 更新编码串 → 将文档选区折叠到 composition range 末尾 → 重新 `GetTextExt` → 刷新候选窗。选区必须随编码一起推进，不能依赖宿主自行处理。
+3. 上屏：在**同一个同步编辑会话**内 `range->SetText(ec, 0, word, wordLen)`，再把文档选区克隆并折叠到该 range 的 `TF_ANCHOR_END`，随后 `m_composition->EndComposition(ec)`；最后 `ReleaseComposition`。这样"删编码 + 上屏词 + 光标落到词尾"在同一事务内完成，宿主 Undo 栈只留一步，普通输入不会落到刚上屏文本之前。
 4. 取消：`range->SetText(ec, 0, L"", 0)` + `EndComposition`。
-5. **编码不重复显示**：候选窗只画序号 + 词 + 翻页提示 + `纠` 角标，绝不画编码（PRD 5.1）。
+5. **编码不重复显示**：候选窗只画序号 + 词 + 翻页提示；模糊音/错拼候选不增加文字角标，绝不画编码（PRD 5.1）。
 6. `OnCompositionTerminated`：无论何因（宿主、其他 TIP、文档关闭），一律 `Hide()` + 清空编码 + 置 `Idle`，不抛异常。
 7. 编辑会话失败（`TF_E_...`、只读上下文）：回退为"无候选、不上屏"，记一条错误日志，不改宿主内容（N-10）。
 
@@ -217,7 +221,8 @@ NoAdIME 是"一个 COM 进程内服务器 + 一组离线工具"的组合，不�
 
 **CLSID 策略：两套 DLL 共用同一个 `CLSID_NoadimeTip`**（不同视图下 `InprocServer32` 指向不同 DLL），**LanguageProfile GUID 也共用同一个**，从而在系统语言列表里只出现一个 NoAdIME 条目。
 
-注册项（最小集，D7；`{TIP}`=CLSID，`{PROF}`=Profile GUID，`{LANG}=0x00000804`=zh-CN）：
+第一部分是 COM/TIP 注册表（D7；`{TIP}`=CLSID，`{PROF}`=Profile GUID，
+`{LANG}=0x00000804`=zh-CN）：
 
 | 注册表路径 | 值 | 视图 |
 |---|---|---|
@@ -235,9 +240,16 @@ NoAdIME 是"一个 COM 进程内服务器 + 一组离线工具"的组合，不�
 - 注册助手**按自身位宽决定视图**：x86 进程默认写 32 位视图（`Classes` 被 WOW64 重定向），x64 进程写 64 位视图；再对 `CTF\TIP` 子树用 `KEY_WOW64_32KEY|KEY_WOW64_64KEY` 显式写另一侧，保证两侧都完整。
 - **幂等**：逐项写入前"先比较后写"，重复注册视为成功（`S_FALSE` 语义），避免反复安装累积差异。
 - 失败即 `RegDeleteTreeW` 回滚自己刚建的子树，返回错误码（见 16.3）。
+- 第二部分只由原生位宽助手执行（64 位系统为 x64，32 位系统为 x86）：
+  1. `ITfCategoryMgr::RegisterCategory` 登记 keyboard / display attribute 类别；
+  2. `ITfInputProcessorProfileMgr::RegisterProfile` 定义 zh-CN 语言 Profile；
+  3. `ITfInputProcessorProfiles::EnableLanguageProfile(TRUE)` 启用当前用户；
+  4. 在 `HKCU\Control Panel\International\User Profile\zh-Hans-CN` 写入
+     `0804:{TIP}{PROF}=DWORD 1`，使其进入 Win10/11 实际使用的 `InputMethodTips`。
+- **不能只写 HKLM 后广播**：`IsEnabledLanguageProfile` 可能已经返回成功，而语言条仍没有条目。
 - 完成后 `SHChangeNotify(SHCNE_ASSOCCHANGED)` + `SendMessageTimeout(HWND_BROADCAST, WM_SETTINGCHANGE, ...)` 让语言栏刷新。
-- **不写** `SortOrder`、`Preload`、`Assemblies`（UWP/AppContainer 才需要）；不写 `HKCU` 以外的用户偏好项。
-- 验证：P0-43/P0-44 的干净机验收 + 32/64 双宿主加载（P0-36）。若实测发现 Win11 某版本不刷新列表，回退方案：在两侧进程中额外调用 `ITfInputProcessorProfiles::Register` + `AddLanguageProfile`（T03 内已预留 `Registrar::TryTsfApiPath()` 开关）。
+- **不写** `SortOrder`、`Preload`、`Assemblies`（UWP/AppContainer 才需要）；用户级只维护本 TIP 的 `InputMethodTips` 值。
+- 验证：`noadime-reg verify` 同时检查双视图 CLSID、TIP、DLL、词库、Profile enabled 与当前用户 `InputMethodTips`；P0-43/P0-44 的干净机验收 + 32/64 双宿主加载（P0-36）。
 
 ### 2.7 编码串与显示属性
 
@@ -429,7 +441,7 @@ NoAdIME 是"一个 COM 进程内服务器 + 一组离线工具"的组合，不�
 → 20 MB 为**体积目标值**，约可容纳 **60 万条**；rime-ice 三源预计 20–40 万条，产物 6–13 MB。
 **体积不是硬门槛（裁决 A2，2026-11-27）**：三源全编入优先，构建工具永不裁剪词条；若实测产物或安装总体积超过 30 MB，只做"记录 + 豁免说明"，不裁 `others`。
 
-### 4.3 查询路径（D11：双路解释，无方案开关）
+### 4.3 查询路径（D11 + D24：默认双路解释，可受限停用一路）
 
 ```
 输入编码（ASCII 小写，可能含 ' 与合法的 ;）
@@ -456,7 +468,7 @@ NoAdIME 是"一个 COM 进程内服务器 + 一组离线工具"的组合，不�
 - `effWeight` 是**真实信号**（用户/词库权重），必须优先于"解释来源"，否则双拼用户的高频词会被全拼解释的低权重词挤掉；
 - `origin` **只在权重完全相等时**作为次序键（全拼解释优先），避免同一权重下出现不确定顺序（稳定可复现，便于测试）。
 
-**为什么必须双路解释（D11）**：F-01（全拼）与 F-02（双拼）都是 P0，而 P0-07 禁止任何配置入口（"无设置界面、无配置文件、无对应注册表项"）。二者只能同时生效：`nihao`（5 键、奇数长 → 双拼不可解）走通全拼；`nihk`（全拼不是合法音节串）走通双拼（你好）；`mama`（两路都解出同一字母串）合并去重后只剩一条候选。**"同一句话两种打法"举例**：「西安」全拼打 `xian`、双拼打 `x i o j`（`xi` + 零声母 `an`=OJ）——`xian` 这串**在双拼下不可解**（零声母必须带 `O` 前缀，`(a,n)` 不是合法键对）。零配置、零状态、零交互。
+**为什么默认双路解释（D11）**：F-01 与 F-02 都应开箱可用。`nihao` 走全拼；`nihk` 走双拼；`mama` 两路重合去重。D24 允许用户关闭其中一路以消除不想要的候选，但配置文件会把“两路都关闭”收敛为全拼开启。
 
 > **勘误（D14，2026-11-27，QA 实测发现）**：本节早期把 `xian` 举为"两路解出同一字母串"的例子，**错误**——`ShuangpinDecoder::Decode("xian") == NotShuangpin`。正确的"两路重合"样本只有 `ni`、`mama` 这类**2 键码**（每对键都构成合法音节且解出的字母串与原文相同）。`xian` 现作为**反例**保留：它说明"看起来像重叠"的编码可能只有一条路。
 
@@ -539,7 +551,7 @@ TextPool: 词条 UTF-8 连续存放（长度由 word_hash 验证 + 1 字节长�
 **对设计的影响与实现要求**
 
 1. `ShuangpinTable` 是 32×32（`a`–`z` + `;`，共 27×27 有效，表按 32 对齐）的 `u16 syllId` 矩阵：`(键1, 键2) → 音节`。上面三张表在**构建期**被展开成矩阵，展开结果对"非法的键组合"填 0。
-2. 键位包含 **`;`（分号）** 作为 `ing` 的韵母键 → 按键规则见 **2.4 第 5 条（A6）**：**仅当「编码长度为奇数 且 `(末位键,';')` 能构成合法音节」时**拦截并计入编码串；其余情况（偶数长度 / 奇数但拼不出合法音节 / 编码为空）一律按 Q-1 标点上屏全角 `；`——编码非空时**有候选则先提交、无候选则先清空编码**，再上屏 `；`。**不得**写成"编码非空即进编码"（那会在用户打完一整段编码想打分号时吞键并隐藏候选窗，违反 P0-31），**也不得**写成"先进编码再回退"（`v;` 即 `zh`+`ing`，不存在此音节，吞入会造成死编码）。判定用 `SchemeTables::ShuangpinFinalOk(key)` O(1) 查本表，**不得在按键路径上拼串走解码器**；也**不得**新增 `m_bShuangpin` 之类方案状态位（P0-07）。
+2. 键位包含 **`;`（分号）** 作为 `ing` 的韵母键 → 按键规则见 **2.4 第 5 条（A6）**：**仅当「编码长度为奇数 且 `(末位键,';')` 能构成合法音节」时**拦截并计入编码串；其余情况（偶数长度 / 奇数但拼不出合法音节 / 编码为空）在中文标点开启时上屏全角 `；`。判定用 `SchemeTables::ShuangpinFinalOk(key)` O(1) 查本表，**不得在按键路径上拼串走解码器**。D24 的双拼启用是全局查询设置，不引入逐键“当前双拼态”分支。
 3. `ong` 与 `iong` 同为 `S`，`ui` 与 `v`… 等同键情况由"键1 区分声母"自然消解，矩阵天然可表达多对一。
 4. 门禁：`tests/test_shuangpin.cpp` 维护 **40 组词→双拼编码对照**（`tests/data/shuangpin-pairs.txt`）。文件与用例必须满足 PM 给定的复核判据：
    - 文件头含两个来源 URL + 访问日期 `2026-11-27`；
@@ -606,16 +618,16 @@ TextPool: 词条 UTF-8 连续存放（长度由 word_hash 验证 + 1 字节长�
 
 候选严格按 `(tier, -effWeight, origin, textHash)` 排序，**tier 是主键** → 精确候选恒在纠错候选之前（P0-21，硬排序，词频不能跨越）。
 
-| Tier | 来源 | 角标 |
+| Tier | 来源 | 视觉标记 |
 |---|---|---|
 | 0 | 精确键（**全拼解释 + 双拼解释两路**，见 4.3/D11）+ 用户词 + 短语 | 无 |
-| 1 | 模糊音变体 | `纠` |
-| 2 | 错拼变体（颠倒/漏/多） | `纠` |
+| 1 | 模糊音变体 | 无，依靠精确优先排序和高亮 |
+| 2 | 错拼变体（颠倒/漏/多） | 无，依靠精确优先排序和高亮 |
 
 - `origin ∈ {Phrase, FullPinyin, Shuangpin}`：**只作 `effWeight` 完全相等时的次序键**（Phrase > FullPinyin > Shuangpin），保证排序稳定可复现、便于单测断言，不构成"解释优先级"策略。
 - 用户词与短语的 `effWeight` 通常显著高于基础词条，自然排前；不为它们单独设层。
 
-### 5.2 固定 7 组模糊音（P0-19，硬编码不可配置）
+### 5.2 固定 7 组模糊音（P0-19，映射固定、整体可开关）
 
 | 组 | 规则 | 作用层 |
 |---|---|---|
@@ -815,7 +827,7 @@ FileWatcher（每宿主进程 1 条线程，ReadDirectoryChangesW 监听 <dataRo
 
 窗口属性：`WS_POPUP`，扩展样式 `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT(否)`。**永不** `SetForegroundWindow`/`SetFocus`/`SetCapture`，呈现统一用 `SetWindowPos(SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER)`，从而不抢宿主焦点、不进任务栏、不打断输入。
 
-### 8.2 布局规格（硬编码，P0-07）
+### 8.2 布局规格（版式固定，字号可配置）
 
 | 项 | 值（@96 dpi，其他 DPI 按 U6 精确缩放 `MulDiv` 到整数像素） |
 |---|---|
@@ -824,13 +836,13 @@ FileWatcher（每宿主进程 1 条线程，ReadDirectoryChangesW 监听 <dataRo
 | 排列 | 单行横向，候选间距 14 px，左右内边距 10 px，上下内边距 6 px |
 | 单项 | `序号` + 4 px 间隔 + `词`；序号用次级色，词用正文色 |
 | 序号 | `1`~`9` |
-| 纠错角标 | 序号后紧跟一个 8 px 上下标位置的 `纠`（固定位置，不随词长变化） |
+| 纠错标记 | **无**；不显示“纠”或其他文字角标，不占用候选宽度 |
 | 翻页提示 | 行末 `‹ 3/5 ›`；第 1 页不画 `‹`，末页不画 `›`；仅 1 页时整块不画 |
 | 编码 | **不画**（由宿主 composition 区显示） |
 | 空白态 | 候选数 0 → 直接 `Hide()`（E-12） |
 | 圆角 / 阴影 | 圆角 6 px，投影 2 px 偏移 + 8 px 模糊（一次性绘制，静态） |
-| 字体 | `Microsoft YaHei UI` 15 px；缺失回退 `Segoe UI` → `SystemParametersInfo(SPI_GETNONCLIENTMETRICS)` 的 `lfMessageFont` |
-| 配色 | 背景 `#FFFFFFF2`、边框 `#D0D0D0`、正文 `#202020`、序号 `#808080`、纠错角标 `#C05000`、高亮底 `#E8F0FE` |
+| 字体 | `Microsoft YaHei UI`，默认 15 px，可在设置中选择 12–24 px；缺失回退 `Segoe UI` |
+| 配色 | 背景 `#FFFFFFF2`、边框 `#D0D0D0`、正文 `#202020`、序号 `#808080`、高亮底 `#E8F0FE` |
 
 配色仅在**系统高对比度开启时**替换为系统色（`COLOR_WINDOW`/`COLOR_WINDOWTEXT`/`COLOR_HIGHLIGHT`/`COLOR_HIGHLIGHTTEXT`），无开关（Q-5）。
 
@@ -910,6 +922,7 @@ user.dict 与 data\ 一起随 dataRoot 走（导入产物需要可写）
   noadime-dict.exe         词库工具（import / build / diag）
   noadime-reg-x86.exe      32 位注册助手
   noadime-reg-x64.exe      64 位注册助手
+  noadime-settings.exe     设置程序（x86，兼容 32/64 位系统）
   noadime.ico              语言栏图标
   config\build.ver         安装版本号 + 组件清单（供卸载与升级判定）
   dict\
@@ -918,6 +931,7 @@ user.dict 与 data\ 一起随 dataRoot 走（导入产物需要可写）
     scheme.bin             音节/模糊/双拼/前缀索引
     BUILD-NOTES.txt        来源与许可证摘要（F-10）
   data\
+    settings.ini           用户设置（UTF-8；卸载与其他用户数据同去同留）
     userfreq.bin           用户词频（可写；不可写则整体回退）
     custom_phrases.txt     自定义短语（首次安装若不存在则生成空模板）
     logs\noadime.log       错误日志，滚动上限 5 MB，保留 1 份 .1
@@ -980,9 +994,11 @@ user.dict 与 data\ 一起随 dataRoot 走（导入产物需要可写）
 [C2] Rename 既有程序目录/文件 → $INSTDIR\.backup\（同卷；跨卷则 CopyFiles 后删）
 [C3] 把 .staging\* 移到 $INSTDIR\ 顶层；若有 .keep-data 则移回 $INSTDIR\data
 [R]  ExecWait "$INSTDIR\noadime-reg-x64.exe register --dir $INSTDIR" → 检查退出码
+     （原生助手：双视图注册 + TSF Category/Profile + 当前用户 InputMethodTips）
      ExecWait "$INSTDIR\noadime-reg-x86.exe register --dir $INSTDIR" → 检查退出码
      （任一失败：两个都跑 unregister，跳到 [X]）
-[V]  自检：两个 DLL 可被 LoadLibrary（用 reg 助手的 verify 子命令）、scheme.bin 头可读
+[V]  自检：两个 DLL 可被 LoadLibrary、词库非空、Profile enabled、当前用户
+     InputMethodTips 含本 TIP（用 reg 助手的 verify 子命令）
 [F]  成功：删 .staging / .backup / .keep-*，写 config\build.ver，SHChangeNotify
 [X]  失败：unregister（x86+x64）→ 删新文件 → 从 .backup 还原旧文件 → 还原 .keep-data
           → 删除 .staging → 显示错误码 + "已回滚"结论（P1-05）→ 退出码 21
@@ -994,20 +1010,19 @@ user.dict 与 data\ 一起随 dataRoot 走（导入产物需要可写）
 
 ```
 1. 管理员权限检查（同上）
-2. 二次确认（**一次性、覆盖全部用户数据 —— 裁决 A5**）：
-     文案（必须逐项列明，不得笼统写"用户数据"）：
-       "是否同时删除你的个人数据？
-         将删除：① 用户词频（data\userfreq.bin）② 已导入词库（dict\user.dict）
-                 ③ 自定义短语（data\custom_phrases.txt）"
-     ├─ 选择删除  → 删除 data\ 与 dict\user.dict
-     └─ 选择保留  → 仅删程序文件与 dict\main.dict、scheme.bin，保留 data\、custom_phrases.txt 与 user.dict
-     说明：dict\main.dict（内置词库）**不属于用户数据**，随程序一并删除，不参与确认。
-     **禁止状态**：不得出现"部分删除"（词频删了词库留 / 词库删了词频留 / 短语单独删）——
-     三个受保护对象只有"全删"或"全留"两种结果，出现部分删除即为缺陷（PRD E-16）。
-3. noadime-reg-x64.exe unregister → noadime-reg-x86.exe unregister（各自清自己视图 + 共用 CTF 子树）
-4. 删除程序文件、dict\main.dict、scheme.bin、tools\、config\、uninstall.exe 自身
-5. 若第 2 步选择保留：留下 data\ 与 dict\user.dict，并生成 READ-ME.txt 说明数据位置
-6. 删除安装目录（若非空则保留目录并提示剩余文件）
+2. 独立卸载选项页（**一次性决定用户数据与安装文件夹 —— 裁决 A5 的加强版**）：
+     - 保留（默认）→ 用户数据、安装文件夹和 `config\build.ver` 全部保留；程序与 TIP 注册移除，
+       下次安装沿用保留的安装路径并自动恢复旧数据；
+     - 全部删除 → 四项用户数据与整个安装文件夹递归删除。递归前校验 `config\build.ver`
+       且拒绝盘符根、Windows、Program Files、ProgramData、Users 等受限路径；
+     - `dict\main.dict`（内置词库）不属于用户数据，始终随程序移除；
+     - **禁止状态**：不得出现"部分删除"（词频删了词库留 / 词库删了词频留 / 短语单独删）。
+3. noadime-reg-x64.exe unregister → noadime-reg-x86.exe unregister（清双视图、TSF
+   Category/Profile、当前用户 `InputMethodTips`；安装脚本另有同名值兜底删除）
+4. 删除程序文件、`dict\main.dict`、`scheme.bin`、`tools\`、`uninstall.exe` 自身
+5. 若选择保留：留下 `data\`、`dict\user.dict`、`config\build.ver` 与 `KEPT-DATA.txt`；
+   若选择删除：调用安全递归删除并处理被宿主占用、需重启删除的残留
+6. 保留分支只删除空目录；删除分支由受校验的整目录递归清理完成
 7. 自检报告（P1-06）：逐项核对注册表键与文件清单，输出到控制台与 uninstall.log
 8. SHChangeNotify + 广播 WM_SETTINGCHANGE；提示"语言列表项可能需要注销/重启后消失"
 9. 打印卸载结论：注册表残留项数 / 文件残留数 / 是否保留用户数据
@@ -1015,7 +1030,7 @@ user.dict 与 data\ 一起随 dataRoot 走（导入产物需要可写）
 
 **验收口径（裁决 A3，2026-11-27）**：AC-12 / P0-46 的判定为 —
 
-> **注销或重启后**，Windows 设置的语言/输入法列表中不再出现 NoAdIME，且（a）注册表 `HKLM\SOFTWARE\Classes\CLSID\{TIP}`、`HKLM\SOFTWARE\Microsoft\CTF\TIP\{TIP}`（含 WOW6432Node 视图）残留为 0，（b）安装目录残留文件为 0（若用户选择保留数据，则仅剩 `data\` 与 `dict\user.dict` + `README-data.txt`，且不计入残留）。
+> **注销或重启后**，Windows 设置的语言/输入法列表中不再出现 NoAdIME，且（a）注册表 `HKLM\SOFTWARE\Classes\CLSID\{TIP}`、`HKLM\SOFTWARE\Microsoft\CTF\TIP\{TIP}`（含 WOW6432Node 视图）残留为 0，（b）选择删除时安装目录完全消失；选择保留时只允许留下 `data\`、`dict\user.dict`、`KEPT-DATA.txt` 与 `config\build.ver`，且不计入残留。
 
 不要求"卸载即刻从列表消失"——语言栏/CTF 缓存属 Windows 行为，本项目不可控（见 17.1-R6）。QA 在 `docs/manual-acceptance.md` 中按此口径执行，并记录"卸载 → 注销 → 复查"三步证据。
 
@@ -1026,14 +1041,15 @@ user.dict 与 data\ 一起随 dataRoot 走（导入产物需要可写）
 | `data\userfreq.bin` | **用户词频**（选词偏好，≤10 万条） | 是 | 随确认删除 / 保留 |
 | `dict\user.dict` | **导入词库**（用户从内网等渠道导入的扩展词条） | 是 | 随确认删除 / 保留。**不是缓存，禁止当缓存直接删** |
 | `data\custom_phrases.txt` | **自定义短语**（用户手写） | 是 | 随确认删除 / 保留 |
+| `data\settings.ini` | **输入法设置**（字号、方案、纠错和行为开关） | 是 | 随确认删除 / 保留 |
 | `dict\main.dict` | 内置词库（随安装包分发） | 否 | 随程序删除，不参与确认 |
 
-这是 A5 的核心约束：**三者共用一次确认、同进同退**。
-- 对用户而言这三者都是"我攒出来的东西"，分三次问是骚扰，只问一次却漏一个是欺骗；
+这是 A5 的核心约束：**用户数据共用一次确认、同进同退**。D24 新增的 `settings.ini` 同样纳入。
+- 对用户而言这些文件都是"我攒出来的东西"，分开问是骚扰，只问一次却漏一个是欺骗；
 - 这是对 N-17 的**严格加强**（确认范围更大），不与需求冲突；
-- 取消确认时三者**全部保留**，并在 `manual-acceptance.md` 的 AC-12 里增加一步"取消确认后 `userfreq.bin` 与 `user.dict` 均存在"的检查。
+- 取消确认时全部保留，并在 `manual-acceptance.md` 的 AC-12 里逐项检查。
 
-**`config\` 只许放程序数据（2026-11-27 新增约束）**：现在只有 `build.ver`（版本标记，同时用于"这是不是一个 NoAdIME 目录"的判定）。卸载脚本按程序数据处理整个 `config\`（`RMDir /r`），所以**任何用户设置都不许写进 `config\`** —— 用户数据一律进 `data\` 或 `dict\`，并登记进上表。往 `config\` 里放一份用户数据，等于又造出一条"卸载时被当程序数据删掉"的路径。
+**`config\` 只许放程序数据（2026-11-27 新增约束）**：现在只有 `build.ver`（版本标记，同时用于"这是不是一个 NoAdIME 目录"的判定）。删除分支会递归移除 `config\`；保留分支会保留 `build.ver`，让下一次安装能识别并覆盖同一目录。因此**任何用户设置都不许写进 `config\`** —— 用户数据一律进 `data\` 或 `dict\`，并登记进上表。
 
 ### 10.5 管理员权限提示（N-18）
 
@@ -1128,6 +1144,7 @@ build.cmd x64 [release|debug]
 | `ErrorCode.h` | `enum class ErrorCode` + `const wchar_t* ErrorCodeText(ErrorCode)`（第 16.3 节） |
 | `Log.h` / `Log.cpp` | 滚动日志、级别、线程安全、无用户内容约束 |
 | `Paths.h` / `Paths.cpp` | 安装目录/数据根判定、目录创建、路径拼接、`%LOCALAPPDATA%` 回退 |
+| `Settings.h` / `Settings.cpp` | `InputSettings`、`settings.ini` 解析/校验/原子保存 |
 | `MappedFile.h` / `MappedFile.cpp` | 只读 mmap RAII（含 `FILE_SHARE_DELETE`）、`Span` 取段、边界校验 |
 | `FileUtil.h` / `FileUtil.cpp` | 原子替换（`MoveFileEx` + 重试）、读全文（带上限）、探测可写、CRC32 |
 | `Utf.h` / `Utf.cpp` | UTF-8 ↔ UTF-16 转换（Win32 API 封装）、非法序列检测、码点数 |
@@ -1176,7 +1193,7 @@ build.cmd x64 [release|debug]
 
 | 路径 | 职责 |
 |---|---|
-| `CandidateWindow.h` / `CandidateWindow.cpp` | 窗口创建/显示/隐藏、布局计算、翻页提示、`纠` 角标、高亮 |
+| `CandidateWindow.h` / `CandidateWindow.cpp` | 窗口创建/显示/隐藏、布局计算、翻页提示、高亮 |
 | `LayeredSurface.h` / `LayeredSurface.cpp` | DIB 表面 + GDI+ 绘制 + `UpdateLayeredWindow` |
 | `Theme.h` / `Theme.cpp` | 配色与尺寸常量、高对比度检测与系统色替换 |
 | `ScreenUtil.h` / `ScreenUtil.cpp` | DPI 计算、单次重绘不闪烁、工作区夹紧、多屏翻转 |
@@ -1203,6 +1220,13 @@ build.cmd x64 [release|debug]
 | `main.cpp` | `register` / `unregister` / `verify` 子命令；退出码（20~23） |
 | `Registrar.h` / `Registrar.cpp` | 2.6 节注册项写入、双视图、幂等、失败回滚 |
 | `RegPaths.h` | CLSID/Profile/LANGID 与键路径模板集中定义 |
+
+### 12.7a `src/tools/settings` [M9]
+
+| 路径 | 职责 |
+|---|---|
+| `main.cpp` | Win32 设置窗口：方案启用、字号、模糊/错拼、标点、Shift 与默认中英态 |
+| `settings.ini` | 由设置程序保存到 `<dataRoot>\data`，TSF 重新获得焦点时热加载 |
 
 ### 12.8 `installer` [M7]
 
@@ -1956,7 +1980,7 @@ sequenceDiagram
 
 | 项 | 内容 |
 |---|---|
-| 目标 | 候选窗按 PRD 5.1 规格落地：单行 9 项 / ≤5 页 / 序号+词+翻页提示 / `纠` 角标 / 不重复显示编码 / DPI 与多屏不错位 / 高对比度可读 |
+| 目标 | 候选窗按 PRD 5.1 规格落地：单行 9 项 / ≤5 页 / 序号+词+翻页提示 / 无纠错角标 / 不重复显示编码 / DPI 与多屏不错位 / 高对比度可读 |
 | 依赖 | T01；绘制与定位子步骤可与 T02 并行 ⚡，集成需 T03 |
 | 优先级 | P0 |
 | 输入 | 第 8 节、13.2 节 |
@@ -1965,7 +1989,7 @@ sequenceDiagram
 子步骤：
 - S1 ⚡ `LayeredSurface`：DIB 表面 + GDI+ 绘制 + `UpdateLayeredWindow`；圆角/阴影/配色常量。**验收**：视觉与 8.2 表格逐项一致。
 - S2 ⚡ `ScreenUtil`：DPI 计算、工作区夹紧、超出时上下翻转、单次重绘。**验收**：100%/150%/200% 缩放与跨屏均不越界（P0-34）。
-- S3 `CandidateWindow` 布局：序号/词/间隔/翻页提示三态/`纠` 角标/高亮/空白态隐藏。**验收**：P0-30/P0-32 通过；窗内无编码串。
+- S3 `CandidateWindow` 布局：序号/词/间隔/翻页提示三态/高亮/空白态隐藏。**验收**：P0-30/P0-32 通过；窗内无编码串，纠错候选与普通候选同宽。
 - S4 集成：跟随光标、取不到光标的三级回退、`WM_DISPLAYCHANGE`/`WM_SETTINGCHANGE` 重算。**验收**：跟随偏差 ≤ 2 px；回退位置完整可见（P0-33）。
 - S5 高对比度：`SPI_GETHIGHCONTRAST` 切换系统色，无开关（Q-5）。
 - S6 性能与闪烁：按键到显示 P95 实测 < 30 ms（P0-42）；DPI 按 **8.4 五条可判定判据**逐项验收（含 150% 正文 ≥ 22 px、无彩边、偏差 ≤ 2 px、拖屏 10 次无闪烁残影 P1-03）。
@@ -1987,10 +2011,10 @@ sequenceDiagram
   ① **注销/重启后**系统语言列表无 NoAdIME；注册表两点位（含 WOW6432Node）残留 0；安装目录残留 0；
   ② **取消确认后 `dict\user.dict` 与 `data\userfreq.bin` 均保留**（两者同时存在，缺一即缺陷）；
   ③ **不存在部分删除状态**（禁止"词频删了词库留""词库删了词频留""短语单独删"，PRD E-16）；
-  ④ 确认文案逐项列明"用户词频 / 已导入词库 / 自定义短语"三项，`main.dict` 不出现于文案（P0-46/P1-06）。
+  ④ 确认文案逐项列明"用户词频 / 已导入词库 / 自定义短语 / 输入设置"四项，`main.dict` 不出现于文案（P0-46/P1-06）。
 - S4 打包与体积**报告**（裁决 A2：目标值 + 豁免，不做硬门禁）：`makensis`、`payload.list`、安装目录体积统计脚本。**验收**：统计脚本输出"程序 + 词库"实际体积并写入交付说明；**零裁剪证据**（`build` 日志含 `--no-trim` 与三源条目数）；超 30 MB 时交付说明含豁免条款；常驻内存 < 50 MB（P0-42）。
 - S5 签名脚本：有证书签、无证书跳过且构建成功、无联网校验。**验收**：P0-56。
-- S6 交付文档：`manual-acceptance.md`（12 条 AC + 7 宿主 × 2 系统 × 2 架构矩阵步骤，P1-07；须含：AC-12「卸载→注销→复查」三步 + **取消确认后 `userfreq.bin`、`user.dict`、`custom_phrases.txt` 三者均保留**、AC-04 `;` 五分支手测步骤（含 `v;` 必须落标点分支、且上屏后编码区为空）、P0-34 的 8.4 五条判据 + **"灰度 AA 边缘略软不算失败、彩边算失败"这句固定说明照抄进去**）、`known-limitations.md`（E-09/E-10/语言栏缓存）、`licensing-appendix.md`（P2-03）、`dict-format.md` 终稿含解析器扩展接口说明（P2-01）、`sign.cmd` 证书链校验步骤可选跳过（P2-02）。
+- S6 交付文档：`manual-acceptance.md`（12 条 AC + 7 宿主 × 2 系统 × 2 架构矩阵步骤，P1-07；须含：AC-12「卸载→注销→复查」三步 + **取消确认后用户词频、用户词库、自定义短语与 `settings.ini` 均保留**、设置面板 B10–B13、AC-04 `;` 五分支手测步骤、P0-34 的 8.4 五条判据）、`known-limitations.md`、`licensing-appendix.md`、`dict-format.md`、`sign.cmd`。
 - S7 最终验收：AC-01~AC-12 全跑、隐私核对（防火墙 24h 出站 0、导入表无网络 API、日志无输入内容）。
 
 ### 15.1 需求覆盖矩阵
@@ -2097,8 +2121,9 @@ graph LR
 | 31 | `PhraseCorrupt` | 短语损坏（保留旧表，不提示） | 否 |
 | 32 | `UserFreqCorrupt` | 用户词频损坏（降级排序，不提示） | 否 |
 | 33 | `Oom` | 内存不足（空候选降级） | 否 |
+| 34 | `CompositionFailed` | TSF 组合创建/更新失败（本次按键降级） | 否 |
 
-规则：`1~23` 为**可见错误**（CLI 打印 / 安装器弹窗）；`30~33` 为**静默降级**，只写日志（E-13 与统一原则）。
+规则：`1~23` 为**可见错误**（CLI 打印 / 安装器弹窗）；`30~34` 为**静默降级**，只写日志（E-13 与统一原则）。
 
 ### 16.4 日志格式
 
@@ -2115,7 +2140,7 @@ graph LR
 |---|---|
 | 权重域 | `0 … 4,000,000,000`（`uint32`）；**不做任何缩放存储**。用户词频以 `int64` 累加，饱和到该上界 |
 | 上游权重归一 | 由 `noadime-dict build` 按 `sources.txt` 中的 `weight_scale` 逐源归一，归一规则写入 `BUILD-NOTES.txt` |
-| 拼音输入规范 | 编码串字符集：`a-z`（大写降格）+ `'`（隔音，等价音节边界）+ `;`。**`;` 仅当「编码长度为奇数 且 `(末位键,';')` 构成合法音节」时才允许出现**（A6 分支 1；偶数长度/空编码/拼不出合法音节时一律上屏全角 `；`，不进入编码）。实现**不读取也不存在**"当前是否双拼"的状态变量（P0-07）；"能构成合法音节"即 `ShuangpinFinalOk` 查表结果。查询侧不做方案区分（D11 双路解释），双拼解码产物仍只含 `a-z` |
+| 拼音输入规范 | 编码串字符集：`a-z`（大写降格）+ `'`（隔音，等价音节边界）+ `;`。**`;` 仅当「编码长度为奇数 且 `(末位键,';')` 构成合法音节」时才允许出现**（A6 分支 1）。方案启用是全局设置（D24）；单个分号按键仍只查 `ShuangpinFinalOk`，不引入“当前双拼态”分支状态。 |
 | 词典内拼音 | 仅 `a-z`；构建期把空格/`'`/`;` 全部剥离后作为哈希键（剥离 `;` 只为净化上游脏数据，**不表示 `;` 是分隔符**） |
 | **查询侧归约（D12，必须与上面分开理解）** | 编码串 → 两条路各自归约，**`'` 与 `;` 语义不同**：<br>• **全拼路**：`'` = 音节边界 → **剥离**；`;` **不是分隔符** → 一旦出现即判该路**整路作废**（返回空），**不得剥离后继续查**（否则 `min;` 会显示 `min` 的候选，提交时 `;` 被静默清空，比空候选更糟）<br>• **双拼路**：先按 `ShuangpinTable` 把每对键解成音节字母，`;` 作为 `ing` 韵母键被**展开**为字母 `ing`；解码产物只含 `a-z`<br>• 归约是**纯函数、无堆分配**（QA 实测 3968 次调用 0 次分配，x64/x86 × debug/release 四种组合） |
 | 声调数字 | 仅导入解析时容忍（`0-5` 后缀剥离），词典内不存储 |
@@ -2133,7 +2158,7 @@ graph LR
 8. **所有文件偏移访问必须过 `Span` 边界检查**。
 9. **候选层序不可被权重颠覆**：`tier` 是排序第一关键字。
 10. **候选窗绝不显示编码串**、绝不抢焦点、绝不进任务栏。
-11. **候选窗/键位/模糊音无任何配置读取入口**（P0-07 验收项，代码评审门禁）。
+11. **设置读取只允许 D24 白名单**：候选字号、方案启用、模糊/错拼、标点、Shift 与默认中英态；不得读取任意键位、布局或网络配置。
 12. **双拼无第二套词库**（仓库中不得出现第二份词库源或派生索引）。
 13. **分号不吞键、不留残留编码**（A6）：`;` 要么进编码（仅分支 1），要么上屏 `；` 且编辑会话结束时编码串为空；禁止"`；` 已上屏、编码仍在 composition"的混合态（E-15）。
 
@@ -2154,14 +2179,14 @@ graph LR
 
 ## 17. 风险与已裁决事项
 
-> 只列**真正影响实现**的项。**当前无待决问题**：Q1~Q4（→A1~A4）与复核阶段新增 A5（卸载保护扩展）、A6（分号不吞键）已于 2026-11-27 全部裁决；17.1 的 R1~R10 均已给出可直接执行的决策；U1~U6 为已采纳的措辞/判据解释（编号为 **D1~D18 / A1~A6 / U1~U6 / R1~R10**；其中 **D12~D14 为评审阶段新增**（QA 阶段一触发），PRD v1.2 头部仍写 `D1~D11`——这三条**不改变任何 PRD 判据**，PRD 无需引用，待 PM 下次修订时顺手同步编号即可）。原"DPI 整数倍 vs ≥22 px"互斥项已随 PRD v1.2 定案，由裁决项降为解释项 **U6**（见 8.4）。
+> 只列**真正影响实现**的项。**当前无待决问题**：Q1~Q4（→A1~A4）与复核阶段新增 A5（卸载保护扩展）、A6（分号不吞键）已全部裁决；17.1 的 R1~R10 均已给出可直接执行的决策；U1~U6 为已采纳的措辞/判据解释（编号为 **D1~D24 / A1~A6 / U1~U6 / R1~R10**）。原"DPI 整数倍 vs ≥22 px"互斥项已随 PRD v1.2 定案，由裁决项降为解释项 **U6**（见 8.4）。
 
 ### 17.1 风险与决策（R1~R10）
 
 | 编号 | 风险 | 影响 | 决策（直接执行） | 残余风险 |
 |---|---|---|---|---|
 | **R1** | **搜狗双拼键位表准确性**：用错键位表会导致 AC-04 直接失败 | 双拼全链路 | **已裁决（A1）**：键位以搜狗官方公开页面为准（两个 URL + 访问日期 2026-11-27，逐键表见 **4.6**）；落库 `data/scheme/shuangpin-sogou.txt` → 构建期编译为 32×32 表；代码中**不硬编码任何键位**；rime-ice `double_pinyin_sogou` 仅作交叉核对、不复制。门禁：**40 组词→双拼编码对照测试**（`tests/data/shuangpin-pairs.txt`，文件头记来源与日期） | 40 组黄金值的最终复核人由主理人指定；若与 rime-ice 配置有差异，以官方表为准并记录差异条目 |
-| **R2** | 注册表最小集在 Win10/11 的**实际生效性**未验证（是否需要 `IMMERSIVESUPPORT`/`COMLESS` 类别、`CTF\TIP\Enable` 是否必需） | AC-01、P0-43 | 按 2.6 表实施；`noadime-reg verify` 提供"注册表快照 diff"检查；T03-S6 在干净 Win10 22H2 + Win11 上实测确认。若列表不刷新：启用预留的 `Registrar::TryTsfApiPath()` 开关（改用 `ITfInputProcessorProfiles`） | UWP/Comless 宿主（任务栏搜索框等）不在验收矩阵；若需支持须额外注册 `IMMERSIVESUPPORT`，本期不做 |
+| **R2** | HKLM 直写注册表能否让 Win10/11 语言条出现 TIP | AC-01、P0-43 | **已解决（2026-11-29）**：实测 HKLM/TIP 项齐全、Profile enabled 也可为真，但 `InputMethodTips` 缺失时仍不能切换。注册助手改为 TSF Category/Profile API + 当前用户 `InputMethodTips`，`verify` 同时校验两者 | UWP/Comless 宿主（任务栏搜索框等）仍不在验收矩阵；若需支持须额外注册 `IMMERSIVESUPPORT`，本期不做 |
 | **R3** | rime-ice 三源合并后的产物体积可能超过 20 MB 目标 | P0-42（目标值） | **已裁决（A2）**：**保词量、放宽体积**。三源全编入优先；格式已留 `flags.bit1`（词条池共享后缀压缩）作为可选优化（做但不为达标而牺牲词条）；`build` 用 `--target-bytes 20MB --no-trim`，**超出只告警 + 写体积到 BUILD-NOTES.txt + 交付说明标注豁免**，不裁剪、不失败 | 安装总体积可能 > 30 MB，已在交付说明中声明；QA 按"实际体积已记录且未裁词"判定 |
 | **R4** | 导入时"与内置词库去重"的内存峰值（200 万条 × 约 16 B 键集 + 词条） | P0-39（工具进程） | 去重键集用开放寻址 `uint64` 表（容量 2 倍，约 32 MB），扫描期不保留全部 RawEntry（流式两遍：第一遍建键集与统计，第二遍写入编译器）；工具进程峰值控制在 250 MB 内 | 100 MB 输入文件本身仍需流式读，禁止 `ReadAll` |
 | **R5** | 分层窗口下的文字抗锯齿（ClearType 与 per-pixel alpha 冲突） | P0-34 主观验收 | 采用 GDI+ 灰度 AA（`TextRenderingHintAntiAliasGridFit`）；DPI 按 U6 精确缩放（150%→22 px，放大而非整数倍放大小字号），字号与布局均取整到设备像素。若实测不可接受，回退方案：`SetWindowRgn` 圆角 + 不透明背景（放弃阴影，可恢复 ClearType） | 判据已收敛为 8.4 的五条可判定项（"略软"不算失败、"彩边"算失败），不再依赖主观印象 |
@@ -2184,7 +2209,7 @@ graph LR
 
 ### 17.3 已裁决事项（Q1~Q4 → A1~A4；复核阶段新增 A5、A6）
 
-> 4 项全部已裁决，无待决项。逐条记录见 `docs/DECISIONS.md`（A1~A6 + D1~D18；D12~D14 见第 1 节）；A1~A6 的编号与 PRD v1.2 头部台账一致。
+> 4 项全部已裁决，无待决项。逐条记录见 `docs/DECISIONS.md`（A1~A6 + D1~D24）；A1~A6 的编号与 PRD v1.4 头部台账一致。
 
 | 编号 | 问题 | 裁决结果 | 落点 |
 |---|---|---|---|
@@ -2192,7 +2217,7 @@ graph LR
 | **A2** | 体积冲突：`< 30 MB`（P0-42）vs 三源全编入（P0-08） | **保词量，放宽体积**。三源全编入优先；先做压缩优化但**不为达标牺牲词条**；超 30 MB **不裁 `others`**，记录实际体积并在交付说明标注豁免。`< 30 MB` 由硬门槛改为**目标值/豁免条款**；QA 按"实际体积已记录 + 未裁词"判定通过。 | **4.1/4.2**（`--target-bytes` + `--no-trim`）、11.3、16.2（`kDictTargetBytes`）、T02-S6、T05-S4、R3 |
 | **A3** | AC-12 卸载消失的判定时机 | **注销/重启后**系统列表无条目 + 注册表残留 0 + 文件残留 0（保留用户数据时仅剩 `data\` 与 `dict\user.dict` + `README-data.txt`，不计残留）。不要求即时消失。QA 按"卸载→注销→复查"三步留证。 | **10.4**（验收口径）、T05-S3、R6 |
 | **A4** | 构建工具链 | 本机将安装 **VS 2022 Build Tools + CMake + Ninja**；工具链**不再按"环境缺失"降级**。T01-S1 增加"实际安装工具链后的 `build.cmd`/`CMakePresets` 验证步骤"，验收为双架构实测构建通过。 | **11.1**（Ninja 方案 + 环境断言）、11.3（`[0]` 步）、T01-S1、R8 |
-| **A5** | 卸载时导入词库 `user.dict` 是否与用户词频 `userfreq.bin` 共用二次确认（N-17 只提"用户词频"，未提导入词库） | **共用同一次确认**：文案一次列出"用户词频 + 已导入词库 + 自定义短语"，取消则三者全部保留。`main.dict`（内置词库）不属用户数据，随程序删除。这是对 N-17 的**严格加强**，不作需求变更 | **10.4**（步骤 2 + 确认口径段）、T05-S3、T05-S6（AC-12 增一步校验） |
+| **A5** | 卸载时哪些文件属于用户数据 | **共用同一次确认**：用户词频、已导入词库、自定义短语、`settings.ini`。取消则全部保留；`main.dict` 随程序删除 | **10.4**、T05-S3、T05-S6 |
 | **A6** | 双拼 `ing` 在分号键后，`;` 何时算编码、何时算标点（编号与 PRD v1.1/v1.2 一致） | **仅当「编码长度为奇数 且 `(末位键,';')` 能构成合法音节」时进编码**（分支 1）；其余中文态分三支：**有候选 → 先提交再 `；`；无候选 → 先清空编码再 `；`；编码为空 → 直接 `；`**；英文态直通。三条铁律：不吞键、不污染编码、判定 O(1) 查 `ShuangpinTable`。相对 PRD 早期「双拼奇数长度」的字面，多出的「能构成合法音节」条件是为满足 E-15 所必需的收紧（`v;` = `zh`+`ing` 并无此音节）；「无候选先清空」是对分支 3 的补齐（PM 复查补充，PRD v1.2 §5.2/E-15 已同步） | **2.4 规则 5**（5 分支穷尽表）、**4.6 第 2 点**、**16.5**、T03-S3（`;` 五分支用例）、`tests/test_keysink.cpp` |
 
 > **A1/A2/A3 的后续补充（2026-11-27，PM 复核后）**：

@@ -34,7 +34,7 @@ namespace {
 /// 本模块内静态对象地址（用于取 EXE 所在目录）。
 const char kModuleAnchor = 0;
 
-constexpr wchar_t kVersion[] = L"NoAdIME dictionary tool 1.0.0";
+constexpr wchar_t kVersion[] = L"NoAdIME dictionary tool 1.0.2";
 
 void PrintUsage() noexcept {
   std::fputs(

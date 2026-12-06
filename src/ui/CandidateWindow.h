@@ -13,6 +13,7 @@
 #include <windows.h>
 
 #include "common/Constants.h"
+#include "common/Settings.h"
 #include "common/Types.h"
 #include "core/query/Candidate.h"
 #include "ui/LayeredSurface.h"
@@ -24,8 +25,8 @@ namespace ui {
 ///
 /// 形态：`WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST`，
 /// 永不夺焦点、不进任务栏、不进 Alt+Tab；内容一次性绘制后 `UpdateLayeredWindow`。
-/// 布局硬编码（P0-07）：9 项/页、≤5 页、单行横向、`‹ p/n ›` 翻页、`纠` 角标，
-/// **绝不绘制编码串**（PRD 5.1）。
+/// 版式固定：9 项/页、≤5 页、单行横向、`‹ p/n ›` 翻页；
+/// 字号由设置选择，**绝不绘制编码串**（PRD 5.1 / D24）。
 class CandidateWindow {
  public:
   // 与 LayeredSurface 同理：成员含 unique_ptr<Gdiplus::Graphics> 的间接持有，
@@ -46,7 +47,8 @@ class CandidateWindow {
   /// `caretBottomLeft` 为插入点左下角屏幕坐标（`GetTextExt` 的 `left/bottom`）。
   /// `caretAboveOk` 为 false 时优先向上翻转。
   void Show(const core::CandidateList& list, int page, int highlight,
-            const POINT& caretBottomLeft, bool caretAboveOk) noexcept;
+            const POINT& caretBottomLeft, bool caretAboveOk,
+            const InputSettings& settings) noexcept;
 
   void Hide() noexcept;
 
@@ -63,14 +65,14 @@ class CandidateWindow {
     int width = 0;
     const char* text = nullptr;
     int textLen = 0;
-    bool typo = false;
   };
 
   /// 计算布局与总尺寸（设备像素）。返回 false 表示无内容可画。
-  [[nodiscard]] bool Layout(const core::CandidateList& list, int page, UINT dpi,
+  [[nodiscard]] bool Layout(const core::CandidateList& list, int page, UINT dpi, int fontPx,
                             int* outWidth, int* outHeight) noexcept;
 
-  void Render(const core::CandidateList& list, int page, int highlight, UINT dpi) noexcept;
+  void Render(const core::CandidateList& list, int page, int highlight, UINT dpi,
+              int fontPx) noexcept;
 
   static LRESULT CALLBACK WndProcThunk(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) noexcept;
 

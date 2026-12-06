@@ -96,7 +96,7 @@ int QueryService::BuildKeysDual(StringView code, KeyEntry* out, int maxOut) noex
   int count = 0;
 
   // ② 路 A：全拼解释
-  if (IsPlainLetters(plain) && scheme.IsValid()) {
+  if (m_settings.fullPinyin && IsPlainLetters(plain) && scheme.IsValid()) {
     const Segmenter segmenter(scheme);
     const SegResult segmentation = segmenter.Segment(plain);
     if (segmentation.complete) {
@@ -131,7 +131,7 @@ int QueryService::BuildKeysDual(StringView code, KeyEntry* out, int maxOut) noex
   }
 
   // ③ 路 B：双拼解释（要求偶数长度且每对键都合法，否则整路作废）
-  if (scheme.IsValid()) {
+  if (m_settings.shuangpin && scheme.IsValid()) {
     const ShuangpinDecoder decoder(scheme);
     const DecodeResult decoded = decoder.Decode(StringView(m_noApostrophe));
     if (decoded.status == DecodeStatus::Ok && !decoded.letters.empty()) {
@@ -155,6 +155,11 @@ int QueryService::BuildKeysDual(StringView code, KeyEntry* out, int maxOut) noex
   }
 
   return count;
+}
+
+void QueryService::ApplySettings(const InputSettings& settings) noexcept {
+  m_settings = settings;
+  m_settings.Normalize();
 }
 
 void QueryService::AddCandidate(const Candidate& candidate) noexcept {
@@ -374,7 +379,7 @@ CandidateList QueryService::Query(StringView code) noexcept {
           segmentation, fuzzy + fuzzyCount, kMaxFuzzyVariants - fuzzyCount);
       fuzzyCount += written;
     }
-    if (fuzzyCount > 0) {
+    if (m_settings.fuzzy && fuzzyCount > 0) {
       KeyEntry fuzzyKeys[kMaxFuzzyVariants];
       int unique = 0;
       for (int i = 0; i < fuzzyCount; ++i) {
@@ -398,7 +403,7 @@ CandidateList QueryService::Query(StringView code) noexcept {
     // -------------------------------------------------------------------
     // Tier 2：错拼变体（仅当 Tier 0 + 1 结果不足一屏时生成）
     // -------------------------------------------------------------------
-    if (static_cast<int>(m_pool.size()) < kMaxCandidates) {
+    if (m_settings.typo && static_cast<int>(m_pool.size()) < kMaxCandidates) {
       std::string typo[kMaxTypoVariants];
       int typoCount = 0;
       for (int k = 0; k < keyCount && typoCount < kMaxTypoVariants; ++k) {

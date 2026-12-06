@@ -83,7 +83,7 @@ dir /o-d /tw installer\*.nsi installer\*.nsh installer\*.list
 
 #### 0.5.1 其余前置
 
-1. **安装包存在且过 0.5.0 硬门**：`dist\NoAdIME-1.0.0-setup.exe`，且 `scripts\package.cmd` 输出 `[package] ok`。
+1. **安装包存在且过 0.5.0 硬门**：`dist\NoAdIME-1.1.0-setup.exe`，且 `scripts\package.cmd` 输出 `[package] ok`。
    - NSIS：`C:\Program Files (x86)\NSIS\makensis.exe`，**v3.13**。
    - **状态（2026-11-27 20:09 按 mtime 重核）**：
      出包链路已通（`[package] ok`，7,751,349 B），**但产物是旧的，硬门未过**。
@@ -98,7 +98,7 @@ dir /o-d /tw installer\*.nsi installer\*.nsh installer\*.list
    `noadime-reg-x64.exe` / `noadime-reg-x86.exe` / `noadime-dict-x64.exe` 缺任一项都不行 ——
    缺注册助手会让安装**在 `[R]` 步必然回滚**，缺 `main.dict` 会让产品**装完不可用**。
 3. **基线快照已做**（§0.6）。
-4. 干净的用户目录：无历史 `userfreq.bin` / `user.dict` / `custom_phrases.txt`。
+4. 干净的用户目录：无历史 `userfreq.bin` / `user.dict` / `custom_phrases.txt` / `settings.ini`。
 5. **"装之前干净"必须有证据，且证据方式要写出来** —— 见 §0.6 的口径要求。
    **不许写「从未安装过，因此无残留」**：这台机器上工程师已经装过一次、卸过一次（真实执行过），
    "从未安装"是事实错误；而且即使从未安装，那也是一句推理，不是观测。
@@ -219,9 +219,10 @@ dir /s /b "%INSTDIR%" > "%BASE%\files-before.txt"
 |---|---|---|---|
 | A15 | 正常安装到 `D:\NoAdIME`，完成后 `dir` 安装目录 | 顶层含 `noadime-tsf-x64.dll`、`noadime-tsf-x86.dll`、`noadime-reg-x64.exe`、`noadime-reg-x86.exe`、`noadime-dict-x64.exe`、`uninstall.exe`、`LICENSE`、`LICENSES.md`、`README.md`、`BUILD-NOTES.md`、`noadime.ico` | 缺 → S1 |
 | A16 | **`dir "D:\NoAdIME\dict"`** | **必须存在 `main.dict`（30,148,162 B）与 `scheme.bin`** | **缺 `main.dict` → S1（装完不可用）** |
-| A17 | `type "D:\NoAdIME\config\build.ver"` | 内容 `1.0.0` | 缺失 → S2 |
+| A17 | `type "D:\NoAdIME\config\build.ver"` | 内容 `1.1.0` | 缺失 → S2 |
 | A18 | 检查 `D:\NoAdIME\.staging` / `.backup` / `.keep-data` / `.keep-dict` | **全部不存在**（收尾已清） | 存在 → S3（残留） |
 | A19 | `type "D:\NoAdIME\data\custom_phrases.txt"` | 存在且为样例内容 | 缺失 → S2 |
+| A20 | 打开开始菜单 `NoAdIME 设置`，保存一次 | 窗口可打开；`data\settings.ini` 生成且内容含 `font_px` | 无法打开/保存 → S2 |
 
 > **A16 是本轮静态复核的第一号风险**：`installer/install-commit.nsh:85` 用
 > `CopyFiles "$INSTDIR\.staging\*.*" "$INSTDIR"` 把 staging 搬到顶层，
@@ -270,11 +271,17 @@ dir /s /b "%INSTDIR%" > "%BASE%\files-before.txt"
 | B2 | 同上 `/reg:32` | 值 = `D:\NoAdIME\noadime-tsf-x86.dll` | 路径错 → S2 |
 | B3 | `reg query "HKLM\SOFTWARE\Microsoft\CTF\TIP\%TIP%"` 下四个子项（TIP / Category\Keyboard / Category\DisplayAttribute / LanguageProfile）`Enable` | 全为 `1`，**两个视图都要有** | 缺 → S1（语言列表不出现） |
 | B4 | `LanguageProfile\Description` | 人类可读名称（非空、非 CLSID 串） | 空 → S2 |
+| B4a | `D:\NoAdIME\noadime-reg-x64.exe verify --dir D:\NoAdIME` | 输出 `verify ok`，退出码 0 | 非 0 → S1（Profile/用户列表不完整） |
+| B4b | `Get-WinUserLanguageList` | `zh-Hans-CN` 的 `InputMethodTips` 同时含微软拼音与 `0804:{B5F7A3E1-...}{C7D2B4A5-...}` | 缺 NoAdIME → S1（无法切换） |
 | B5 | `LanguageProfile\IconFile` / `IconIndex` | 指向 `D:\NoAdIME\noadime.ico`，index 0 | 缺 → S3 |
 | B6 | **x64 宿主**：64 位记事本里切到 NoAdIME，输入 `nihao` | 出「你好」 | 无候选/崩溃 → S1 |
 | B7 | **x86 宿主（WOW64）**：32 位程序（如 32 位 Notepad++/旧版 7-Zip）同上 | 出「你好」 | 无候选 → S1 |
 | B8 | 注销：运行卸载或 `noadime-reg-x64.exe unregister` + `-x86 unregister` | 四处键全空（两视图） | 残留 → S2 |
 | B9 | 注销后**不重启**，再 `register` | 能重新注册成功（幂等） | 失败 → S2 |
+| B10 | 设置字号 20 px，返回正在编辑的记事本并输入 `ni` | 候选文字明显放大，版式仍为单行 | 字号不变/候选为空 → S2 |
+| B11 | 设置中关闭双拼，输入 `nihk` | 不再返回双拼候选 | 仍返回双拼 → S2 |
+| B12 | 设置中同时取消全拼和双拼并保存 | 保存时自动保留全拼，不会出现双方案均关闭 | 两方案均关闭 → S2 |
+| B13 | 关闭中文标点全角化后输入 `,` | 上屏半角 `,` | 仍全角 → S2 |
 
 > **B6/B7 是"双架构都装"的实证**。只测 x64 不足以判通过。
 
@@ -353,35 +360,33 @@ if ((Get-Process Un -ErrorAction SilentlyContinue) -or $stable -lt 2) {
 
 | # | 操作 | 期望 |
 |---|---|---|
-| C1 | ① 选词若干使 `data\userfreq.bin` 非空；② 导入一个小词库使 `dict\user.dict` 存在；③ 在 `data\custom_phrases.txt` 手写 1 条短语 | 三个文件均存在且非空；记录**大小 + 修改时间** |
+| C1 | ① 选词若干使 `data\userfreq.bin` 非空；② 导入一个小词库使 `dict\user.dict` 存在；③ 在 `data\custom_phrases.txt` 手写 1 条短语；④ 在设置中保存一次 | 四个文件均存在且非空；记录**大小 + 修改时间** |
 
 ### C.3 六种组合矩阵（每一项都要单独留证）
 
-| # | 卸载时对确认框的操作 | 期望：三项用户数据 | 期望：程序文件 | 失败判定 |
+| # | 卸载选项页的操作 | 期望：四项用户数据 | 期望：程序与文件夹 | 失败判定 |
 |---|---|---|---|---|
-| C2 | 选 **保留**（保持数据） | **三项全在，且大小/时间未变** | 全删 | 任一数据丢 → **S1** |
-| C3 | 选 **删除数据** | **三项全删** | 全删 | 只删一两项 → **S1（部分删除）** |
-| C4 | 点弹窗右上角 **×** 关闭 | **三项全在**（保守取向：没明确说要删就不删） | 全删 | 数据被删 → **S1** |
-| C5 | C2 之后检查 `data\KEPT-DATA.txt` | 存在，且逐项列明三项 | 缺失 → S3 |
-| C6 | 卸载**中止**（C2 之后在文件页取消） | 卸载不完成，但**数据仍在** | 不得删数据 | 数据丢 → S1 |
+| C2 | 选 **保留用户数据和安装文件夹** | **四项全在，且大小/时间未变** | 程序文件全删；`data`、`user.dict`、`config\build.ver` 与安装目录保留 | 任一数据丢 → **S1** |
+| C3 | 选 **删除用户数据和整个安装文件夹** | **四项全删** | 程序文件、数据与安装目录全部删除 | 部分删除或目录仍在 → **S1** |
+| C4 | 在卸载选项页关闭窗口 / 取消 | 数据与程序均保留 | 卸载整个中止 | 任一内容被删 → **S1** |
+| C5 | C2 之后检查 `data\KEPT-DATA.txt` | 存在，且逐项列明四项 | 缺失 → S3 |
+| C6 | C2 之后重新运行安装器 | 自动沿用原安装路径，完成覆盖安装；旧数据仍可用于输入 | 路径或数据丢失 → S1 |
 
 > **C2 与 C3 全都要做，且必须"全留"或"全删"，不存在中间态。**
 >
 > **跑 C 段之前必须确认三条"选了保留照样删"的路径都已处置**（`qa-installer-review.md`）：
-> **I-2 残留**（弹窗按 × / Esc → `IDCANCEL` 不匹配任何目标 → 落到删除分支）、
+> **旧 I-2 残留**（历史 MessageBox 的 × / Esc 落点错误）、
 > **I-3**（`RMDir /r "$INSTDIR\dict"` 抢在决策之前）、
 > **I-5**（收尾 `RMDir /r "$INSTDIR"` 递归清空）。
-> 按 2026-11-27 **20:25** 状态：**三条全部已修**（I-2 的形态见
-> `qa-installer-review.md` §8.6：`MessageBox` 最多一对 `return_check`，
-> 因此只显式接 `IDYES`，其余返回值落到紧随其后的"保留"赋值）。
+> 当前交互路径已改为独立单选页，默认选中"保留"；只有选择"删除"后才调用受校验的
+> `RMDir /r /REBOOTOK "$INSTDIR"`。
 > **缺任何一条，C 段一跑就删测试机的数据。**
 >
-> **专门验"三项同去同留"的判据**：C2 与 C3 的结论必须**恰好相反**。
+> **专门验"四项同去同留"的判据**：C2 与 C3 的结论必须**恰好相反**。
 > 若两次结果相同（都留或都删），说明用户的点击被忽略 —— 那就是 S1。
-> **C4（× / Esc）不是凑数的**：它是 I-2 残留的唯一观测点，**必须单独做一次**。
-> 注意 `MB_YESNOCANCEL` 下 `×` 与 `Esc` 都返回 `IDCANCEL`，两者各做一次更稳。
+> **C4 不是凑数的**：它验证用户没有提交选项页时，卸载器不会自作主张删除任何内容。
 
-### C.3b `KEPT-DATA.txt` 的正确期望（**不是固定三项**）
+### C.3b `KEPT-DATA.txt` 的正确期望（**不是固定四项**）
 
 `KEPT-DATA.txt` 现在**只列实际存在的文件**（`qa-installer-review.md` §8.4）。
 所以 C5 的判据是**双向**的，两个方向都要查：
@@ -412,7 +417,7 @@ if ((Get-Process Un -ErrorAction SilentlyContinue) -or $stable -lt 2) {
 |---|---|---|---|
 | C7 | 复查四处注册表（两视图） | **全部查询失败** | 任一存在 → S2 |
 | C7b | 查 `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\PendingFileRenameOperations` 里以安装目录开头的条目 | **正常情况下 0 条**；若 C8 有 DLL 残留则**必须**恰好有这些条目（见 C8） | 有残留但**无登记** → **S1（永久孤儿）** |
-| C8 | `dir /s /b "%INSTDIR%"` 对比 `files-before.txt` | 程序文件与 `dict\main.dict` 全删；保留数据时仅剩 `data\`、`dict\user.dict`、`KEPT-DATA.txt` | 其他残留 → S2 |
+| C8 | `dir /s /b "%INSTDIR%"` 对比 `files-before.txt` | 保留数据时程序文件全删，仅剩 `data\`、`dict\user.dict`、`KEPT-DATA.txt`、`config\build.ver`；删除数据时 `INSTDIR` 不存在 | 其他残留或删除后目录仍在 → S2 |
 | C8b | 若 C8 里 `noadime-tsf-*.dll` 仍在：`Get-Process \| ? { $_.Modules.ModuleName -like 'noadime*' }` | 能定位到持有者（正常是 `explorer`）；且 C7b 有对应登记 → **判"待重启清除"，不算失败**，但卸载完成弹窗**必须**出现"restart"字样 | 有持有者却无登记 → S1；弹窗没提示 → S3（谎报已删干净） |
 | C9 | **注销当前用户**（或重启） | — | — |
 | C9b | 重启后复查 C7b 与 C8b | 登记已被消费（条目消失），DLL 已不在 | 登记还在 / 文件还在 → S2 |
@@ -475,12 +480,16 @@ Compare-Object -ReferenceObject @($before) -DifferenceObject @($after) |
 | D1 | 中文态输入 `nihao` | 首屏出「你好」等 | 无候选 → S1 |
 | D2 | 中文态输入 `nihk`（双拼） | 同上 | 无 → S1 |
 | D3 | 空格 | 高亮候选上屏，编码区清空 | 编码残留 → S1 |
+| D3b | 输入 `qzx` 等无候选编码后按空格 | 原始编码 `qzx` 原样上屏，不额外输入空格，候选窗关闭 | 只输入空格 / 输入空格加拼音 / 编码残留 → S1 |
 | D4 | 按 `1`~`9` | 对应序号上屏 | 错位 → S2 |
 | D5 | **无候选时按 `1`** | 宿主收到字符 `1`（记事本里出现 `1`） | 消失 → **S1（吞键）** |
 | D6 | 编码为空按 `Backspace` | 宿主正常删字符 | 无反应 → S1 |
 | D7 | 编码为空按 `Enter` | 宿主收到回车 | 无反应 → S1 |
 | D8 | 编码为空按 `Esc` | 宿主收到 Esc（不额外吞） | 吞 → S2 |
 | D9 | 中文态输入超长（连续按 40 个字母） | 不崩溃；超出后无候选而非乱候选 | 崩溃 → S1 |
+| D10 | 中文态提交一个候选后，切英文态继续输入 `abc` | 光标已在该候选末尾，结果为“候选词 + abc” | `abc` 出现在候选词之前 → S2 |
+| D11 | 中文态空编码按 `;` 直接上屏 `；`，再切英文态输入 `abc` | 结果为 `；abc` | `abc` 插入到分号之前 → S2 |
+| D12 | DNF 聊天框内单击 Shift，再输入 `abc` | 切换到英文态，直出 `abc` | 仍为中文候选态 → 记录宿主，S2 |
 
 ---
 
@@ -632,7 +641,7 @@ Compare-Object -ReferenceObject @($before) -DifferenceObject @($after) |
 | J4 | 两屏 DPI 不同，跨屏拖动宿主窗口 | 候选窗跟随**光标所在屏**的 DPI 重算 | 仍按旧 DPI → S2 |
 | J5 | 副屏在**负坐标**（主屏左侧） | 候选窗正常出现，不跑到屏外 | 跑到屏外 → S2 |
 | J6 | 第 1 页 / 中间页 / 末页 | `‹` 仅非首页显示，`›` 仅非末页显示；单页时整块不画 | 错误显示 → S3 |
-| J7 | 触发模糊/错拼候选 | 该项目前有 `纠` 角标 | 无 → S3 |
+| J7 | 触发模糊/错拼候选 | 候选窗中**不出现**“纠”或其他纠错文字角标；候选宽度与普通候选一致 | 出现角标或额外占位 → S3 |
 | J8 | 开系统**高对比度**主题 | 候选窗改用系统色 | 仍用自绘色 → S2 |
 | J9 | 连续快速输入 20 个词 | 无闪烁、无残影、无窗口跳动 | 闪烁 → S3 |
 
@@ -726,7 +735,7 @@ QA 只负责记录，不操作键盘鼠标、不截图用户屏幕。
 |---|---|
 | 装完 `dict\main.dict` 不存在 | A16 |
 | 卸载时选了保留、数据还是没了 | C2 |
-| 三项只删了一两项 | C3 |
+| 四项只删了一部分 | C3 |
 | 点了"否"反而删了数据 / 点了"是"反而保留 | C2 与 C3 结论相同 |
 | 越界数字键"消失"（没上屏候选、宿主也没收到字符） | F5–F7 |
 | 卸载后不注销就判失败（误判） | 只有 C9 之前就下结论 |

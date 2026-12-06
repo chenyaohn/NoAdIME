@@ -263,7 +263,7 @@ N-05 真正要防的是冷启 / 高负载 / 实时扫描目录那一类场景，
 构建入口：
 
 ```
-scripts\package.cmd      ->  dist\NoAdIME-1.0.0-setup.exe
+scripts\package.cmd      ->  dist\NoAdIME-1.1.0-setup.exe
 ```
 
 `makensis` **不在 PATH**，脚本按 `%MAKENSIS%` → `%ProgramFiles(x86)%\NSIS\makensis.exe`
@@ -339,8 +339,8 @@ scripts\package.cmd      ->  dist\NoAdIME-1.0.0-setup.exe
 
 ### 10.3 卸载语义（A5）
 
-- **一次**确认框，列明三项用户数据：`data\userfreq.bin`、`dict\user.dict`、
-  `data\custom_phrases.txt`；
+- **一次**确认框，列明四项用户数据：`data\userfreq.bin`、`dict\user.dict`、
+  `data\custom_phrases.txt`、`data\settings.ini`；
 - 选 **No** → 三项**全留**，并在 `data\KEPT-DATA.txt` 里写明留下了什么；
 - 选 **Yes** → 三项**全删**；
 - **没有部分删除路径**：`dict\` 不再整棵 `RMDir /r`（那会顺手删掉 `user.dict`），
@@ -400,7 +400,7 @@ scripts\package.cmd      ->  dist\NoAdIME-1.0.0-setup.exe
     （`dumpbin /EXPORTS` → `0 number of functions`）。后果不是"少个功能"，
     而是 **COM 完全起不来**：`CoCreateInstance` 返回 `0x800401F9 CO_E_ERRORINDLL`，
     安装器却报成功、注册表六处全对。三个构建（Debug / Release）全是 0，没人发现，
-    因为**82 个单测全部链接静态库、从不跨越 DLL 边界** —— 这是本项目唯一一个
+    因为**89 个单测全部链接静态库、从不跨越 DLL 边界** —— 这是本项目唯一一个
     "单测通过率 100% 仍然漏掉"的产品级致命缺陷。
     修法：`;` 注释 + 纯 ASCII。修后 x64/x86 各 4 个导出，DLL 体积从
     121,344 → **356,864 B**（死代码剔除解除的直接证据）。

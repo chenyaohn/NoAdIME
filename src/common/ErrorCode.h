@@ -15,7 +15,7 @@
 namespace noadime {
 namespace common {
 
-/// 统一错误码（ARCHITECTURE 16.3）。1~23 为可见错误；30~33 为静默降级。
+/// 统一错误码（ARCHITECTURE 16.3）。1~23 为可见错误；30~34 为静默降级。
 enum class ErrorCode : int {
   Ok = 0,
   Usage = 1,
@@ -40,6 +40,7 @@ enum class ErrorCode : int {
   PhraseCorrupt = 31,
   UserFreqCorrupt = 32,
   Oom = 33,
+  CompositionFailed = 34,
 };
 
 /// 是否为"用户可见"错误（可打印/弹窗提示）。

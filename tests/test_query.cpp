@@ -20,6 +20,7 @@
 
 #include "TestEnv.h"
 #include "TestFramework.h"
+#include "common/Settings.h"
 #include "core/dict/DictSnapshot.h"
 #include "core/engine/EngineHost.h"
 #include "core/query/QueryService.h"
@@ -92,6 +93,31 @@ NA_TEST_CASE(query_ac04_shuangpin_nihk) {
   NA_CHECK_EQ(std::string(list.items[0].text, list.items[0].textLen), std::string("你好"));
   NA_CHECK(list.items[0].origin == Origin::Shuangpin);
   NA_CHECK(list.items[0].tier == Tier::Exact);
+}
+
+NA_TEST_CASE(query_scheme_settings_gate_each_path) {
+  if (!EngineReady()) {
+    NA_SKIP("engine unavailable");
+  }
+  QueryService query(EngineHost::Instance());
+  QueryService::KeyEntry keys[8]{};
+
+  noadime::InputSettings shuangpinOnly;
+  shuangpinOnly.fullPinyin = false;
+  shuangpinOnly.shuangpin = true;
+  query.ApplySettings(shuangpinOnly);
+  const int shuangpinCount = query.BuildKeysDual("ni", keys, 8);
+  NA_REQUIRE(shuangpinCount == 1);
+  NA_CHECK(keys[0].origin == Origin::Shuangpin);
+
+  noadime::InputSettings fullOnly;
+  fullOnly.fullPinyin = true;
+  fullOnly.shuangpin = false;
+  query.ApplySettings(fullOnly);
+  const int fullCount = query.BuildKeysDual("nihk", keys, 8);
+  for (int i = 0; i < fullCount; ++i) {
+    NA_CHECK(keys[i].origin == Origin::FullPinyin);
+  }
 }
 
 NA_TEST_CASE(query_dual_path_hits_are_deduplicated) {

@@ -14,6 +14,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "common/Settings.h"
 #include "common/Types.h"
 #include "core/query/Candidate.h"
 
@@ -24,11 +25,14 @@ class EngineHost;
 
 /// 查询主流程（ARCHITECTURE 4.3 / D11）。
 ///
-/// 双路解释，**无方案开关**：同一编码串同时按全拼与双拼解释，两路候选按
-/// `effWeight` 合并，`origin` 仅作同权重时的次序键。零配置、零状态、零交互。
+/// 默认双路解释：同一编码串同时按全拼与双拼解释，两路候选按 `effWeight`
+/// 合并，`origin` 仅作同权重时的次序键。D24 设置可停用其中一路。
 class QueryService {
  public:
   explicit QueryService(EngineHost& host) noexcept : m_host(host) {}
+
+  /// 设置变更后由 TSF 线程调用；QueryService 不跨线程共享。
+  void ApplySettings(const InputSettings& settings) noexcept;
 
   /// 契约方法：查询并返回排序截断后的候选列表。
   [[nodiscard]] CandidateList Query(StringView code) noexcept;
@@ -58,6 +62,7 @@ class QueryService {
   std::unordered_map<u64, std::size_t> m_poolIndex;
   std::string m_normalized;
   std::string m_noApostrophe;
+  InputSettings m_settings;
 };
 
 }  // namespace core

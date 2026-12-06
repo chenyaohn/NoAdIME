@@ -8,6 +8,7 @@ add_library(noadime-common STATIC
     Log.cpp
     MappedFile.cpp
     Paths.cpp
+    Settings.cpp
     Time.cpp
     Utf.cpp)
 

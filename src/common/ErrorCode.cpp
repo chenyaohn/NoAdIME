@@ -42,6 +42,9 @@ constexpr CodeEntry kEntries[] = {
     {ErrorCode::PhraseCorrupt, L"短语文件损坏（保留上一份可用配置）", "phrase corrupt"},
     {ErrorCode::UserFreqCorrupt, L"用户词频损坏（排序已降级）", "userfreq corrupt"},
     {ErrorCode::Oom, L"内存不足（已降级为空候选）", "out of memory"},
+    {ErrorCode::CompositionFailed,
+     L"文本组合失败（本次按键已降级，宿主内容未改变）",
+     "composition failed"},
 };
 
 constexpr const wchar_t* kUnknownText = L"未知错误";
@@ -56,7 +59,7 @@ bool IsVisibleError(ErrorCode code) noexcept {
 
 bool IsSilentError(ErrorCode code) noexcept {
   const int value = static_cast<int>(code);
-  return value >= 30 && value <= 33;
+  return value >= 30 && value <= 34;
 }
 
 const wchar_t* ErrorCodeText(ErrorCode code) noexcept {

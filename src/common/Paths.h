@@ -38,6 +38,7 @@ struct DataPaths {
   std::wstring userDict;   // <dataRoot>\dict\user.dict
   std::wstring userFreq;   // <dataRoot>\data\userfreq.bin
   std::wstring phrases;    // <dataRoot>\data\custom_phrases.txt
+  std::wstring settings;   // <dataRoot>\data\settings.ini
   std::wstring buildVer;   // <installDir>\config\build.ver
   bool fallback = false;
   bool memoryOnly = false;

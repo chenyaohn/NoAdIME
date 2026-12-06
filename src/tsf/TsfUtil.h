@@ -33,8 +33,8 @@ class TsfUtil {
                                      ITfContext** ctxOut) noexcept;
 
   /// 在上下文里取插入点 range（`TF_IAS_QUERYONLY`）。
-  [[nodiscard]] static bool GetInsertionRange(ITfContext* ctx, TfEditCookie cookie,
-                                              ITfRange** rangeOut) noexcept;
+  [[nodiscard]] static HRESULT GetInsertionRange(ITfContext* ctx, TfEditCookie cookie,
+                                                 ITfRange** rangeOut) noexcept;
 
   /// 取 range 的屏幕矩形（`GetTextExt`）。失败返回 false，`rect` 不改。
   [[nodiscard]] static bool GetRangeRect(ITfContext* ctx, TfEditCookie cookie, ITfRange* range,
@@ -44,11 +44,20 @@ class TsfUtil {
   [[nodiscard]] static bool IsContextWritable(ITfContext* ctx, TfEditCookie cookie) noexcept;
 
   /// 清空 range 内容（`SetText(L"", 0)`）。
-  [[nodiscard]] static bool ClearRange(ITfContext* ctx, TfEditCookie cookie, ITfRange* range) noexcept;
+  [[nodiscard]] static HRESULT ClearRange(ITfContext* ctx, TfEditCookie cookie,
+                                          ITfRange* range) noexcept;
 
   /// 向 range 写入 UTF-16 文本。
-  [[nodiscard]] static bool SetRangeText(ITfContext* ctx, TfEditCookie cookie, ITfRange* range,
-                                        const wchar_t* text, LONG length) noexcept;
+  [[nodiscard]] static HRESULT SetRangeText(ITfContext* ctx, TfEditCookie cookie, ITfRange* range,
+                                            const wchar_t* text, LONG length) noexcept;
+
+  /// 把文档选区折叠到 range 末尾。
+  ///
+  /// `ITfRange::SetText` 只改内容，不保证宿主会把选区移到新文本之后。部分宿主
+  /// 因而把下一次普通输入放在刚提交文本之前。提交与直接插入都必须显式设置
+  /// 选区，保证后续输入追加到末尾。
+  [[nodiscard]] static HRESULT SetSelectionToRangeEnd(ITfContext* ctx, TfEditCookie cookie,
+                                                      ITfRange* range) noexcept;
 
   /// 把 UTF-8 编码串转为 UTF-16（编码只含 `a-z' ;`，等价 ASCII 放宽）。
   static void CodeToWide(StringView code, wchar_t* out, int outCapacity) noexcept;

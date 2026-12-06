@@ -8,7 +8,7 @@
 ; 事务模型：
 ;   [P] 预检 → [S] 解包到 .staging → [C1..C3] 提交 → [R] 注册 → [V] 自检 → [F] 收尾
 ;   任一步失败 → 跳到 rollback.nsh 的 [X] 序列，恢复安装前状态（P0-45）。
-; 卸载保护（A5）：一次确认列明三项用户数据，取消则三者全留，**禁止部分删除**。
+; 卸载保护（A5）：一次确认列明四项用户数据，取消则全部保留，**禁止部分删除**。
 
 Unicode true
 
@@ -19,9 +19,10 @@ Unicode true
 
 !define APP_NAME "NoAdIME"
 !define APP_PUBLISHER "NoAdIME contributors"
-!define APP_VERSION "1.0.0"
+!define APP_VERSION "1.1.0"
 !define TIP_CLSID "{B5F7A3E1-6C2D-4E8F-9A1B-2C3D4E5F6A7B}"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\NoAdIME"
+!define APP_KEY "Software\NoAdIME"
 !define STAGING_DIR ".staging"
 !define BACKUP_DIR ".backup"
 !define KEEP_DATA_DIR ".keep-data"
@@ -39,6 +40,9 @@ CRCCheck on
 
 ; 用户数据删除开关：1 = 用户明确选择删除；0 = 保留（默认）。
 Var DeleteUserData
+; 卸载选项页的两个单选按钮。
+Var UninstallKeepRadio
+Var UninstallRemoveRadio
 ; 路径校验失败标记
 Var PathRejected
 ; 卸载后是否还有模块被宿主进程占用、只能靠重启删除（1 = 有）。
@@ -64,6 +68,11 @@ Function .onInit
 
   ; 已安装过则沿用上次目录。
   ReadRegStr $0 HKLM "${UNINST_KEY}" "InstallDir"
+  ; 用户选择“保留”卸载后，Uninstall 键会正常消失，但 APP_KEY 保留安装路径，
+  ; 使下一次安装能直接覆盖同一目录并沿用 data/dict。
+  ${If} $0 == ""
+    ReadRegStr $0 HKLM "${APP_KEY}" "InstallDir"
+  ${EndIf}
   ${If} $0 != ""
     StrCpy $INSTDIR $0
   ${EndIf}

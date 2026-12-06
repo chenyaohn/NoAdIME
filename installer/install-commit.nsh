@@ -145,6 +145,10 @@ Function CommitPayload
     CopyFiles /SILENT "$INSTDIR\noadime-reg-x86.exe" "$INSTDIR\${BACKUP_DIR}"
     Delete "$INSTDIR\noadime-reg-x86.exe"
   ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\noadime-settings.exe"
+    CopyFiles /SILENT "$INSTDIR\noadime-settings.exe" "$INSTDIR\${BACKUP_DIR}"
+    Delete "$INSTDIR\noadime-settings.exe"
+  ${EndIf}
   ${If} ${FileExists} "$INSTDIR\noadime-dict-x64.exe"
     CopyFiles /SILENT "$INSTDIR\noadime-dict-x64.exe" "$INSTDIR\${BACKUP_DIR}"
     Delete "$INSTDIR\noadime-dict-x64.exe"
@@ -253,6 +257,9 @@ Function VerifyInstall
   ${IfNot} ${FileExists} "$INSTDIR\noadime-reg-x86.exe"
     StrCpy $0 "1"
   ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\noadime-settings.exe"
+    StrCpy $0 "1"
+  ${EndIf}
   ${If} ${FileExists} "$INSTDIR\.staging\*.*"
     StrCpy $0 "1"
   ${EndIf}
@@ -282,10 +289,14 @@ Function FinalizeInstall
   WriteRegStr HKLM "${UNINST_KEY}" "InstallDir" "$INSTDIR"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\noadime.ico"
   WriteRegStr HKLM "${UNINST_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
+  WriteRegStr HKLM "${APP_KEY}" "InstallDir" "$INSTDIR"
   WriteRegDWORD HKLM "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKLM "${UNINST_KEY}" "NoRepair" 1
 
   WriteUninstaller "$INSTDIR\uninstall.exe"
+
+  CreateDirectory "$SMPROGRAMS\NoAdIME"
+  CreateShortCut "$SMPROGRAMS\NoAdIME\NoAdIME 设置.lnk" "$INSTDIR\noadime-settings.exe"
 
   RMDir /r "$INSTDIR\${BACKUP_DIR}"
   RMDir /r "$INSTDIR\${KEEP_DATA_DIR}"

@@ -198,8 +198,12 @@ bool IsDirectoryWritable(const std::wstring& path) noexcept {
 
 bool AtomicReplace(const std::wstring& tempPath, const std::wstring& targetPath) noexcept {
   for (int attempt = 0; attempt < kAtomicReplaceRetries; ++attempt) {
+    DWORD flags = MOVEFILE_WRITE_THROUGH;
+    if (FileExists(targetPath)) {
+      flags |= MOVEFILE_REPLACE_EXISTING;
+    }
     if (MoveFileExW(tempPath.c_str(), targetPath.c_str(),
-                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE) {
+                    flags) != FALSE) {
       return true;
     }
     const DWORD error = GetLastError();

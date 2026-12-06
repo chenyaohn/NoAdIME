@@ -5,9 +5,10 @@
 ;
 ; 卸载序列（ARCHITECTURE 10.4 / 12.8 / 裁决 A5）。
 ;
-; A5 硬约束：
-;   - **一次**确认弹窗，列明三项用户数据：用户词频、已导入词库、自定义短语；
-;   - 取消 → 三项**全部保留**（不允许"只删其中一个"）；
+; 卸载策略：
+;   - 交互式卸载先显示独立选项页，选择“保留”或“全部删除”；
+;   - 保留 → 用户数据与安装文件夹均保留，config\build.ver 也保留为下次覆盖安装的标记；
+;   - 删除 → 四项用户数据与整个安装文件夹递归删除，禁止部分删除；
 ;   - `main.dict` 属于程序数据，随程序一起删除，不在保护范围内；
 ;   - 禁止部分删除（不存在"删词频但留词库"这种状态）。
 ; A3 判定口径：注销/重启后无条目 + 注册表两处残留 0 + 安装目录残留 0。
@@ -15,60 +16,180 @@
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
 
+Function un.onInit
+  ; 静默卸载永远采用保守默认值；交互式卸载由选项页覆盖。
+  StrCpy $DeleteUserData "0"
+FunctionEnd
+
+; 独立选项页：一次决定“数据 + 安装文件夹”如何处理。
+Function un.UninstallDataPage
+  !insertmacro MUI_HEADER_TEXT "卸载选项" "决定用户数据与安装文件夹是否保留"
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    Abort
+  ${EndIf}
+
+  ${NSD_CreateLabel} 0 0 100% 24u \
+    "卸载程序后是否还要使用这次导入的词库、词频、自定义短语和输入设置？"
+  Pop $1
+
+  ${NSD_CreateRadioButton} 0 34u 100% 16u "保留用户数据和安装文件夹（推荐）"
+  Pop $UninstallKeepRadio
+  ${NSD_CreateLabel} 12u 53u -12u 30u \
+    "只移除程序与输入法注册。下次安装可直接覆盖，继续使用旧数据和设置。"
+  Pop $2
+
+  ${NSD_CreateRadioButton} 0 92u 100% 16u "删除用户数据和整个安装文件夹"
+  Pop $UninstallRemoveRadio
+  ${NSD_CreateLabel} 12u 111u -12u 38u \
+    "删除词频、已导入词库、自定义短语、输入设置以及安装目录中的全部内容。此操作不可恢复。"
+  Pop $3
+
+  ${NSD_CreateLabel} 0 158u 100% 28u "安装位置：$INSTDIR"
+  Pop $4
+
+  ${NSD_Check} $UninstallKeepRadio
+  nsDialogs::Show
+FunctionEnd
+
+Function un.UninstallDataPageLeave
+  ${NSD_GetState} $UninstallRemoveRadio $0
+  ${If} $0 == ${BST_CHECKED}
+    StrCpy $DeleteUserData "1"
+  ${Else}
+    StrCpy $DeleteUserData "0"
+  ${EndIf}
+FunctionEnd
+
+; `$R0 = 1` 表示 $INSTDIR 等于 $R1 或位于其下。语义与安装侧 IsPrefix 一致，
+; 但卸载器只能调用 un. 前缀函数，因此保留这一份独立实现。
+Function un.IsPrefix
+  Push $R2
+  Push $R3
+  Push $R4
+  StrCpy $R0 "0"
+  StrLen $R2 $R1
+  StrCpy $R3 $INSTDIR $R2
+  StrCmp $R3 "" un_is_prefix_done
+  StrCmp $R3 $R1 0 un_is_prefix_done
+  StrCmp $INSTDIR $R1 un_is_prefix_exact
+  StrCpy $R4 $INSTDIR 1 $R2
+  StrCmp $R4 "\" un_is_prefix_hit
+  Goto un_is_prefix_done
+  un_is_prefix_exact:
+  un_is_prefix_hit:
+    StrCpy $R0 "1"
+  un_is_prefix_done:
+  Pop $R4
+  Pop $R3
+  Pop $R2
+FunctionEnd
+
+Function un.HasDotDot
+  Push $R1
+  Push $R2
+  Push $R3
+  StrCpy $R0 "0"
+  StrLen $R1 $INSTDIR
+  StrCpy $R2 "0"
+  un_has_dot_dot_loop:
+    IntCmp $R2 $R1 un_has_dot_dot_done un_has_dot_dot_done
+    StrCpy $R3 $INSTDIR 2 $R2
+    StrCmp $R3 ".." un_has_dot_dot_hit
+    IntOp $R2 $R2 + 1
+    Goto un_has_dot_dot_loop
+  un_has_dot_dot_hit:
+    StrCpy $R0 "1"
+  un_has_dot_dot_done:
+  Pop $R3
+  Pop $R2
+  Pop $R1
+FunctionEnd
+
+; 仅当目录带有 NoAdIME 的 build.ver 标记且不是受限系统目录时，才允许递归删除。
+; 这既满足“选择删除时整目录清理”，也避免被篡改的 InstallDir 把系统目录当目标。
+Function un.RemoveInstallFolder
+  StrLen $R2 "$INSTDIR"
+  ${If} $R2 <= 3
+    Goto un_remove_folder_unsafe
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\config\build.ver"
+    Goto un_remove_folder_unsafe
+  ${EndIf}
+  Call un.HasDotDot
+  ${If} $R0 == "1"
+    Goto un_remove_folder_unsafe
+  ${EndIf}
+
+  ReadEnvStr $R1 "SystemRoot"
+  ${If} $R1 != ""
+    Call un.IsPrefix
+    ${If} $R0 == "1"
+      Goto un_remove_folder_unsafe
+    ${EndIf}
+  ${EndIf}
+  ReadEnvStr $R1 "windir"
+  ${If} $R1 != ""
+    Call un.IsPrefix
+    ${If} $R0 == "1"
+      Goto un_remove_folder_unsafe
+    ${EndIf}
+  ${EndIf}
+  ReadEnvStr $R1 "ProgramFiles"
+  ${If} $R1 != ""
+    Call un.IsPrefix
+    ${If} $R0 == "1"
+      Goto un_remove_folder_unsafe
+    ${EndIf}
+  ${EndIf}
+  ReadEnvStr $R1 "ProgramFiles(x86)"
+  ${If} $R1 != ""
+    Call un.IsPrefix
+    ${If} $R0 == "1"
+      Goto un_remove_folder_unsafe
+    ${EndIf}
+  ${EndIf}
+  ReadEnvStr $R1 "ProgramW6432"
+  ${If} $R1 != ""
+    Call un.IsPrefix
+    ${If} $R0 == "1"
+      Goto un_remove_folder_unsafe
+    ${EndIf}
+  ${EndIf}
+  ReadEnvStr $R1 "SystemDrive"
+  StrCpy $R1 "$R1\ProgramData"
+  Call un.IsPrefix
+  ${If} $R0 == "1"
+    Goto un_remove_folder_unsafe
+  ${EndIf}
+  ReadEnvStr $R1 "SystemDrive"
+  StrCpy $R1 "$R1\Users"
+  Call un.IsPrefix
+  ${If} $R0 == "1"
+    Goto un_remove_folder_unsafe
+  ${EndIf}
+
+  SetOutPath "$TEMP"
+  RMDir /r /REBOOTOK "$INSTDIR"
+  Return
+
+  un_remove_folder_unsafe:
+    MessageBox MB_ICONSTOP|MB_OK \
+      "为保护系统安全，未递归删除以下安装目录：$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\n该目录不是有效的 NoAdIME 安装目录，或位于系统保留位置。程序和用户数据已按清单清理。"
+FunctionEnd
+
 ; 卸载节里的 Call 只能调用 `un.` 前缀的函数（NSIS 硬性规则）。
 Function un.UninstallMain
-  ; ── 1) 先问用户数据（默认保留，符合 N-17/A5 的保守取向）
-  ; 用绝对标签，不用 `IDYES +2` 这种相对跳：相对跳的计数基准是"从 MessageBox
-  ; 这一条算起"，跳过几条要靠数，一旦有人往中间插一行就整体错位。这里原来的
-  ; `IDYES +2` 就是错的 —— 文案写"选 Yes 就删除"，代码却让 Yes 跳过赋值，
-  ; 实际效果是 Yes=保留、No=删除，跟文案正好相反，而且删的是不可恢复的数据。
-  StrCpy $DeleteUserData "0"
-  ${If} ${FileExists} "$INSTDIR\data\userfreq.bin"
-  ${OrIf} ${FileExists} "$INSTDIR\dict\user.dict"
-  ${OrIf} ${FileExists} "$INSTDIR\data\custom_phrases.txt"
-    ; 静默卸载没有"确认"这个动作：显式走保守分支（三项全留），
-    ; 不依赖 MessageBox 在静默下的行为。这一点必须写成显式分支而不是"反正
-    ; MessageBox 不弹就落到下一句"—— 下一句正好是 `StrCpy $DeleteUserData "1"`，
-    ; 一不留神静默卸载就变成了"无声删除用户数据"。
-    ${If} ${Silent}
-      StrCpy $DeleteUserData "0"
-      ; 上面这一行是发布构建的行为，不改。
-      ; 下面这个 !ifdef 是**构建期**的测试开关：scripts 里任何一步都不会定义
-      ; NOADIME_TEST_DELETE_USER_DATA，所以它对发布包毫无影响。存在的唯一理由
-      ; 是让"删除分支"（幂等重删循环 + 三个 /REBOOTOK）能在 /S 无人值守下被真正
-      ; 执行一次 —— 没有它，这段代码永远走不到，只能靠读代码宣称"应该没问题"，
-      ; 而那正是本项目已经栽过的坑（I-9：82 个单测全绿、DLL 却根本加载不起来）。
-      !ifdef NOADIME_TEST_DELETE_USER_DATA
-        StrCpy $DeleteUserData "1"
-      !endif
-    ${Else}
-      ; `MB_YESNOCANCEL` + 三个 ID 全显式给出。用 `MB_YESNO` 时用户点右上角 × 或
-      ; 按 Esc 返回 `IDCANCEL`，三个 ID 一个都不匹配 → MessageBox **不跳转** →
-      ; 执行流继续往下，下一条正好是 `delete_user_data:` → 删数据。
-      ; 于是"不想删也不想点按钮、按 Esc 想取消"的结果是数据被删。
-      ; Esc / × 在这里的语义只能是"我还没决定" → 走保留（A5 的保守侧）。
-      ; `/SD IDNO` 是第二层保险：万一将来有人把上面的 ${Silent} 分支删了，
-      ; 静默卸载的默认答复仍然是"保留"。
-      ; NSIS 的 MessageBox 最多只接受**一对** return_check（官方语法：
-      ;   MessageBox mode text [/SD return] [return_check label [return_check2 label2]]
-      ; ），所以 `MB_YESNOCANCEL` 的三个返回值**不可能**都写成显式分支 ——
-      ; 写三对会直接编译失败："MessageBox expects 2-8 parameters, got 10"。
-      ; 因此这里只显式接 IDYES，其余一切返回值（IDNO / IDCANCEL / 将来可能新增的）
-      ; 都落到 MessageBox 的**下一条指令**，而那一条被显式写成"保留"。
-      ; 这正是 I-2 那次缺陷的正确形态：落点在"保留"而不是"删除"，所以
-      ; × / Esc / 任何未知返回值都得到保守结果。
-      ; 改这里的人注意：不要把紧跟的 `StrCpy $DeleteUserData "0"` 挪走或改成 "1"，
-      ; 它就是除 Yes 之外所有路径的归宿。
-      MessageBox MB_ICONQUESTION|MB_YESNOCANCEL \
-        "NoAdIME will be removed.$\r$\n$\r$\nThe following user data will be DELETED if you choose Yes:$\r$\n$\r$\n    - user word frequency  (data\userfreq.bin)$\r$\n    - imported dictionary  (dict\user.dict)$\r$\n    - custom phrases       (data\custom_phrases.txt)$\r$\n$\r$\nChoose No to KEEP all three files (recommended).$\r$\nAll three are kept or all three are deleted - never partially." \
-        /SD IDNO \
-        IDYES delete_user_data
-      StrCpy $DeleteUserData "0"
-      Goto user_data_decided
-      delete_user_data:
-        StrCpy $DeleteUserData "1"
-      user_data_decided:
-    ${EndIf}
+  ; ── 1) 静默分支的保守默认值
+  ; 交互式路径已在 un.UninstallDataPageLeave 中写入选择。静默卸载不显示页面，
+  ; 因此这里明确走“保留”，绝不能依赖 MessageBox/页面在 /S 下的隐式行为。
+  ${If} ${Silent}
+    StrCpy $DeleteUserData "0"
+    ; 构建期测试开关，只用于无人值守执行删除分支；发布包装不定义。
+    !ifdef NOADIME_TEST_DELETE_USER_DATA
+      StrCpy $DeleteUserData "1"
+    !endif
   ${EndIf}
 
   ; ── 2) 注销 TIP（两个位宽都要清）
@@ -84,7 +205,12 @@ Function un.UninstallMain
   DeleteRegKey HKLM "SOFTWARE\Classes\WOW6432Node\CLSID\${TIP_CLSID}"
   DeleteRegKey HKLM "SOFTWARE\Microsoft\CTF\TIP\${TIP_CLSID}"
   DeleteRegKey HKLM "SOFTWARE\WOW6432Node\Microsoft\CTF\TIP\${TIP_CLSID}"
+  ; Win10/11 语言条使用当前用户 InputMethodTips；只删 HKLM 会留下可切换残条。
+  DeleteRegValue HKCU "Control Panel\International\User Profile\zh-Hans-CN" \
+    "0804:${TIP_CLSID}{C7D2B4A5-1E3F-4A6B-8C9D-0E1F2A3B4C5D}"
   DeleteRegKey HKLM "${UNINST_KEY}"
+  Delete "$SMPROGRAMS\NoAdIME\NoAdIME 设置.lnk"
+  RMDir "$SMPROGRAMS\NoAdIME"
 
   ; ── 2b) 让常驻进程先把 TIP 卸下来，再删文件
   ; 顺序是有讲究的：注册表刚被清空 + 广播 WM_SETTINGCHANGE 之后，
@@ -136,6 +262,7 @@ Function un.UninstallMain
   Delete /REBOOTOK "$INSTDIR\noadime-tsf-x86.dll"
   Delete /REBOOTOK "$INSTDIR\noadime-reg-x64.exe"
   Delete /REBOOTOK "$INSTDIR\noadime-reg-x86.exe"
+  Delete /REBOOTOK "$INSTDIR\noadime-settings.exe"
   ; 通配的这两行保留，用来兜住未来新增的模块；它们删不掉的会由上面
   ; 显式的 /REBOOTOK 那四行负责登记。
   Delete "$INSTDIR\*.dll"
@@ -147,10 +274,9 @@ Function un.UninstallMain
   Delete "$INSTDIR\BUILD-NOTES.md"
   Delete "$INSTDIR\custom_phrases.sample.txt"
   Delete "$INSTDIR\import-dict.cmd"
-  RMDir /r "$INSTDIR\config"
   RMDir /r "$INSTDIR\tools"
 
-  ; ── 4) 用户数据：三项同去同留（禁止部分删除）
+  ; ── 4) 用户数据：四项同去同留（禁止部分删除）
   ${If} $DeleteUserData == "1"
     ; 「删」在这里不是一次性动作，是一个需要复核的循环。
     ; 原因来自真机实测：跑到第 4 步时 TIP 可能仍然活着（第 3 步的 /REBOOTOK 已经
@@ -164,6 +290,7 @@ Function un.UninstallMain
       Delete "$INSTDIR\data\userfreq.bin"
       Delete "$INSTDIR\dict\user.dict"
       Delete "$INSTDIR\data\custom_phrases.txt"
+      Delete "$INSTDIR\data\settings.ini"
       ; 词频文件的两个伴生物（见 src/core/user/UserFreqStore.cpp:96 与 :411）：
       ;   userfreq.bin.corrupt-<epochms>  损坏文件被改名备份出来的，是同一份数据的
       ;                                   另一个拷贝 —— 用户选删除就必须一起删，
@@ -175,6 +302,7 @@ Function un.UninstallMain
       ${IfNot} ${FileExists} "$INSTDIR\data\userfreq.bin"
       ${AndIfNot} ${FileExists} "$INSTDIR\dict\user.dict"
       ${AndIfNot} ${FileExists} "$INSTDIR\data\custom_phrases.txt"
+      ${AndIfNot} ${FileExists} "$INSTDIR\data\settings.ini"
         Goto delete_user_data_done
       ${EndIf}
       IntCmp $4 5 delete_user_data_done
@@ -189,6 +317,7 @@ Function un.UninstallMain
     Delete /REBOOTOK "$INSTDIR\data\userfreq.bin"
     Delete /REBOOTOK "$INSTDIR\dict\user.dict"
     Delete /REBOOTOK "$INSTDIR\data\custom_phrases.txt"
+    Delete /REBOOTOK "$INSTDIR\data\settings.ini"
   ${Else}
     ; 保留说明文件，让用户知道留下的东西是什么（A3 例外条款）。
     ; **只列实际存在的文件**。原来这里无条件写死三行，而实测那一轮只造了
@@ -213,6 +342,10 @@ Function un.UninstallMain
       StrCpy $6 "1"
       StrCpy $7 "$7  data\custom_phrases.txt  (custom phrases)$\r$\n"
     ${EndIf}
+    ${If} ${FileExists} "$INSTDIR\data\settings.ini"
+      StrCpy $6 "1"
+      StrCpy $7 "$7  data\settings.ini        (input settings)$\r$\n"
+    ${EndIf}
     ; 损坏备份也是用户数据（同一份词频的旧拷贝），存在就要在清单里出现，
     ; 否则 C.3b 的"完备性"不成立。NSIS 没有通配版 FileExists，只能用 FindFirst
     ; 探一次；探不到时 $R9 为空串，此时不调 FindClose（句柄本来就没建立）。
@@ -236,13 +369,18 @@ Function un.UninstallMain
   ${EndIf}
 
   ; data\userfreq.bin.tmp-<pid>-<n> 是原子写的中转文件，没有任何语义、谁都不会去读。
-  ; 它跟"保留哪三项"无关，所以在 if/else 之外无条件清。
+  ; 它跟"保留哪四项"无关，所以在 if/else 之外无条件清。
   Delete "$INSTDIR\data\userfreq.bin.tmp-*"
 
-  ; ── 5) 收尾：只删**空**目录，绝不对 $INSTDIR 用 RMDir /r
-  ; 原来这里写的是 `RMDir /r "$INSTDIR"`，把第 4 步刚决定"保留"的三项用户数据
-  ; 连同 KEPT-DATA.txt 一起递归删光，等于给了一条"选了保留但照样删掉"的路径。
-  ; `RMDir`（不带 /r）目录非空时静默失败，正好让保留下来的东西留在原地。
+  ; ── 5) 收尾
+  ; 用户选择“删除”时，递归移除整个安装目录；函数内置 build.ver 与系统目录校验，
+  ; 防止被篡改的 InstallDir 指向盘符根或系统目录。选择“保留”时只清程序中间目录，
+  ; data / dict / config\build.ver 均保留，下一次安装可原位覆盖并恢复旧数据。
+  ${If} $DeleteUserData == "1"
+    DeleteRegKey HKLM "${APP_KEY}"
+    Call un.RemoveInstallFolder
+  ${EndIf}
+
   ; 安装器自己的中间目录先清掉（它们只可能是安装/回滚没走完留下的残渣）。
   RMDir /r "$INSTDIR\${STAGING_DIR}"
   RMDir /r "$INSTDIR\${BACKUP_DIR}"
@@ -251,7 +389,9 @@ Function un.UninstallMain
   ; data\logs 是程序自己的日志，不是用户数据，跟着程序一起走。
   RMDir /r "$INSTDIR\data\logs"
   RMDir "$INSTDIR\tools"
-  RMDir "$INSTDIR\config"
+  ${If} $DeleteUserData == "1"
+    RMDir /r "$INSTDIR\config"
+  ${EndIf}
   RMDir "$INSTDIR\dict"
   RMDir "$INSTDIR\data"
   RMDir "$INSTDIR"
@@ -278,6 +418,14 @@ Function un.UninstallMain
   ; $DeleteUserData 把关，否则每一次正常卸载都会被误报成"待重启"。
   ${If} $DeleteUserData == "1"
   ${AndIf} ${FileExists} "$INSTDIR\data\userfreq.bin"
+    StrCpy $RebootPending "1"
+  ${EndIf}
+  ${If} $DeleteUserData == "1"
+  ${AndIf} ${FileExists} "$INSTDIR\data\settings.ini"
+    StrCpy $RebootPending "1"
+  ${EndIf}
+  ${If} $DeleteUserData == "1"
+  ${AndIf} ${FileExists} "$INSTDIR\*.*"
     StrCpy $RebootPending "1"
   ${EndIf}
 
@@ -312,6 +460,11 @@ Function un.UninstallMain
     SetErrorLevel 10
   ${EndIf}
 
+  StrCpy $5 "用户数据和安装文件夹已保留；下次安装可直接覆盖并沿用旧数据。"
+  ${If} $DeleteUserData == "1"
+    StrCpy $5 "已按选择清理用户数据和安装文件夹；仍被占用的文件将在重启后删除。"
+  ${EndIf}
+
   MessageBox MB_ICONINFORMATION|MB_OK \
-    "NoAdIME has been uninstalled.$\r$\n$\r$\nWindows refreshes the input method list only after a sign-out or restart.$\r$\nPlease sign out (or restart) and then verify that NoAdIME no longer appears in the language list.$2"
+    "NoAdIME 已卸载。$\r$\n$\r$\n$5$\r$\n$\r$\nWindows 需要注销或重启才会刷新输入法列表，请重新登录后确认 NoAdIME 不再出现。$2"
 FunctionEnd

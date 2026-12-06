@@ -43,9 +43,14 @@ TfGuidAtom RegisterDisplayAttributeAtom() noexcept {
 
 }  // namespace
 
-ContextEdit::ContextEdit(ITfContext* context, EditRequest* request, ITfComposition** composition,
+ContextEdit::ContextEdit(ITfContext* context, EditRequest* request,
+                         ITfCompositionSink* compositionSink, ITfComposition** composition,
                          ITfRange** range) noexcept
-    : m_context(context), m_request(request), m_composition(composition), m_range(range) {
+    : m_context(context),
+      m_request(request),
+      m_compositionSink(compositionSink),
+      m_composition(composition),
+      m_range(range) {
   if (m_context != nullptr) {
     m_context->AddRef();
   }
@@ -110,23 +115,40 @@ HRESULT ContextEdit::StartOrUpdate(TfEditCookie ec) noexcept {
   }
   if (*m_range == nullptr) {
     ITfRange* insertion = nullptr;
-    if (!TsfUtil::GetInsertionRange(m_context, ec, &insertion)) {
-      return E_FAIL;
+    HRESULT hr = TsfUtil::GetInsertionRange(m_context, ec, &insertion);
+    if (FAILED(hr)) {
+      NA_LOG_EC(ErrorCode::CompositionFailed, "insertion range unavailable", "hr",
+                static_cast<long long>(hr));
+      return hr;
     }
+
+    // OwnerCompositionServices 继承 ITfContextComposition，是宿主提供的完整入口；
+    // 若旧宿主未暴露扩展接口，再回退到基础接口。
+    ITfContextOwnerCompositionServices* ownerComposition = nullptr;
     ITfContextComposition* contextComposition = nullptr;
-    if (FAILED(m_context->QueryInterface(IID_ITfContextComposition,
-                                         reinterpret_cast<void**>(&contextComposition))) ||
-        contextComposition == nullptr) {
+    hr = m_context->QueryInterface(IID_ITfContextOwnerCompositionServices,
+                                   reinterpret_cast<void**>(&ownerComposition));
+    if (SUCCEEDED(hr) && ownerComposition != nullptr) {
+      contextComposition = ownerComposition;
+    } else {
+      ownerComposition = nullptr;
+      hr = m_context->QueryInterface(IID_ITfContextComposition,
+                                     reinterpret_cast<void**>(&contextComposition));
+    }
+    if (FAILED(hr) || contextComposition == nullptr) {
       insertion->Release();
-      return E_FAIL;
+      NA_LOG_EC(ErrorCode::CompositionFailed, "context composition unavailable", "hr",
+                static_cast<long long>(hr));
+      return FAILED(hr) ? hr : E_NOINTERFACE;
     }
     ITfComposition* composition = nullptr;
-    const HRESULT hr =
-        contextComposition->StartComposition(ec, insertion, nullptr, &composition);
+    hr = contextComposition->StartComposition(ec, insertion, m_compositionSink, &composition);
     contextComposition->Release();
     if (FAILED(hr) || composition == nullptr) {
       insertion->Release();
-      return E_FAIL;
+      NA_LOG_EC(ErrorCode::CompositionFailed, "start composition failed", "hr",
+                static_cast<long long>(hr));
+      return FAILED(hr) ? hr : E_UNEXPECTED;
     }
     *m_composition = composition;
     *m_range = insertion;  // 所有权转移给调用方槽位
@@ -135,8 +157,22 @@ HRESULT ContextEdit::StartOrUpdate(TfEditCookie ec) noexcept {
   wchar_t wide[kMaxCodeLen + 1] = {};
   const StringView code(m_request->code);
   TsfUtil::CodeToWide(code, wide, kMaxCodeLen + 1);
-  if (!TsfUtil::SetRangeText(m_context, ec, *m_range, wide, static_cast<LONG>(code.size()))) {
-    return E_FAIL;
+  const HRESULT setTextHr =
+      TsfUtil::SetRangeText(m_context, ec, *m_range, wide, static_cast<LONG>(code.size()));
+  if (FAILED(setTextHr)) {
+    NA_LOG_EC(ErrorCode::CompositionFailed, "set composition text failed", "hr",
+              static_cast<long long>(setTextHr));
+    // SetText 失败时 composition 已经建立。必须在这里结束并清空，否则上层 Reset()
+    // 会留下仍登记的 composition，下一次按键继续复用失效 range。
+    EndComposition(ec);
+    return setTextHr;
+  }
+  if (!code.empty()) {
+    const HRESULT hrSelection = TsfUtil::SetSelectionToRangeEnd(m_context, ec, *m_range);
+    if (FAILED(hrSelection)) {
+      NA_LOG_EC(ErrorCode::CompositionFailed, "move selection during composition failed", "hr",
+                static_cast<long long>(hrSelection));
+    }
   }
 
   // 下划线显示属性（PRD 5.1：编码区由宿主 composition 显示）。
@@ -168,8 +204,20 @@ HRESULT ContextEdit::ReplaceAndEnd(TfEditCookie ec, const wchar_t* text, LONG le
   if (m_range == nullptr || *m_range == nullptr) {
     return E_UNEXPECTED;
   }
-  if (!TsfUtil::SetRangeText(m_context, ec, *m_range, text, length)) {
-    return E_FAIL;
+  const HRESULT setTextHr = TsfUtil::SetRangeText(m_context, ec, *m_range, text, length);
+  if (FAILED(setTextHr)) {
+    NA_LOG_EC(ErrorCode::CompositionFailed, "replace composition text failed", "hr",
+              static_cast<long long>(setTextHr));
+    EndComposition(ec);
+    return setTextHr;
+  }
+  if (length > 0) {
+    const HRESULT hrSelection = TsfUtil::SetSelectionToRangeEnd(m_context, ec, *m_range);
+    if (FAILED(hrSelection)) {
+      // 选区移动失败不应放弃已经成功的上屏；只记录，让宿主继续处理。
+      NA_LOG_EC(ErrorCode::CompositionFailed, "move selection after commit failed", "hr",
+                static_cast<long long>(hrSelection));
+    }
   }
   EndComposition(ec);
   return S_OK;
@@ -190,10 +238,23 @@ HRESULT ContextEdit::InsertPlain(TfEditCookie ec) noexcept {
   if (FAILED(hr) || range == nullptr) {
     return E_FAIL;
   }
-  const bool ok =
+  const HRESULT setTextHr =
       TsfUtil::SetRangeText(m_context, ec, range, text.c_str(), static_cast<LONG>(text.size()));
+  if (FAILED(setTextHr)) {
+    NA_LOG_EC(ErrorCode::CompositionFailed, "insert plain text failed", "hr",
+              static_cast<long long>(setTextHr));
+    range->Release();
+    return setTextHr;
+  }
+  if (!text.empty()) {
+    const HRESULT hrSelection = TsfUtil::SetSelectionToRangeEnd(m_context, ec, range);
+    if (FAILED(hrSelection)) {
+      NA_LOG_EC(ErrorCode::CompositionFailed, "move selection after plain insert failed", "hr",
+                static_cast<long long>(hrSelection));
+    }
+  }
   range->Release();
-  return ok ? S_OK : E_FAIL;
+  return S_OK;
 }
 
 STDMETHODIMP ContextEdit::DoEditSession(TfEditCookie ec) noexcept {
@@ -240,14 +301,16 @@ HRESULT ContextEdit::DoEditSessionImpl(TfEditCookie ec) noexcept {
 }
 
 HRESULT ContextEdit::Run(ITfContext* context, TfClientId clientId, EditRequest* request,
-                         ITfComposition** composition, ITfRange** range) noexcept {
+                         ITfCompositionSink* compositionSink, ITfComposition** composition,
+                         ITfRange** range) noexcept {
   if (context == nullptr || request == nullptr) {
     return E_INVALIDARG;
   }
   request->result = E_FAIL;
   request->caretValid = false;
 
-  ContextEdit* session = new (std::nothrow) ContextEdit(context, request, composition, range);
+  ContextEdit* session =
+      new (std::nothrow) ContextEdit(context, request, compositionSink, composition, range);
   if (session == nullptr) {
     NA_LOG_E(ErrorCode::Oom, "ContextEdit allocation failed");
     return E_OUTOFMEMORY;
@@ -259,7 +322,8 @@ HRESULT ContextEdit::Run(ITfContext* context, TfClientId clientId, EditRequest* 
   session->Release();
   if (FAILED(hr)) {
     // 只读上下文 / 会话被拒绝：不改宿主内容（2.5 第 7 条）。
-    NA_LOG_EC(ErrorCode::Oom, "RequestEditSession failed", "hr", static_cast<long long>(hr));
+    NA_LOG_EC(ErrorCode::CompositionFailed, "RequestEditSession failed", "hr",
+              static_cast<long long>(hr));
     return hr;
   }
   return sessionResult;

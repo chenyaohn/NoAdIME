@@ -26,7 +26,9 @@ if not exist "%EXE%" (
 set "RC=%ERRORLEVEL%"
 if not "%RC%"=="0" (
     echo [run-tests] RESULT: FAIL ^(exit code %RC%^)
-    popd & exit /b %RC%
+    rem cmd.exe truncates some negative NTSTATUS values (e.g. 0xC0000142) when they
+    rem are passed to exit /b, producing a false zero. Normalize to a stable failure.
+    popd & exit /b 1
 )
 echo [run-tests] RESULT: PASS
 popd

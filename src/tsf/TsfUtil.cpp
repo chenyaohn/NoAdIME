@@ -72,24 +72,25 @@ bool TsfUtil::GetFocus(ITfThreadMgr* mgr, ITfDocumentMgr** docOut, ITfContext** 
   return true;
 }
 
-bool TsfUtil::GetInsertionRange(ITfContext* ctx, TfEditCookie cookie, ITfRange** rangeOut) noexcept {
+HRESULT TsfUtil::GetInsertionRange(ITfContext* ctx, TfEditCookie cookie,
+                                   ITfRange** rangeOut) noexcept {
   if (ctx == nullptr || rangeOut == nullptr) {
-    return false;
+    return E_INVALIDARG;
   }
   *rangeOut = nullptr;
   ITfInsertAtSelection* insert = nullptr;
   HRESULT hr = ctx->QueryInterface(IID_ITfInsertAtSelection, reinterpret_cast<void**>(&insert));
   if (FAILED(hr) || insert == nullptr) {
-    return false;
+    return FAILED(hr) ? hr : E_NOINTERFACE;
   }
   ITfRange* range = nullptr;
   hr = insert->InsertTextAtSelection(cookie, TF_IAS_QUERYONLY, nullptr, 0, &range);
   insert->Release();
   if (FAILED(hr) || range == nullptr) {
-    return false;
+    return FAILED(hr) ? hr : E_UNEXPECTED;
   }
   *rangeOut = range;
-  return true;
+  return S_OK;
 }
 
 bool TsfUtil::GetRangeRect(ITfContext* ctx, TfEditCookie cookie, ITfRange* range, RECT* rect,
@@ -134,17 +135,39 @@ bool TsfUtil::IsContextWritable(ITfContext* ctx, TfEditCookie cookie) noexcept {
   return (status.dwStaticFlags & TF_SD_READONLY) == 0;
 }
 
-bool TsfUtil::ClearRange(ITfContext* ctx, TfEditCookie cookie, ITfRange* range) noexcept {
+HRESULT TsfUtil::ClearRange(ITfContext* ctx, TfEditCookie cookie, ITfRange* range) noexcept {
   return SetRangeText(ctx, cookie, range, L"", 0);
 }
 
-bool TsfUtil::SetRangeText(ITfContext* ctx, TfEditCookie cookie, ITfRange* range,
-                           const wchar_t* text, LONG length) noexcept {
+HRESULT TsfUtil::SetRangeText(ITfContext* ctx, TfEditCookie cookie, ITfRange* range,
+                              const wchar_t* text, LONG length) noexcept {
   if (ctx == nullptr || range == nullptr) {
-    return false;
+    return E_INVALIDARG;
   }
   const HRESULT hr = range->SetText(cookie, 0, text, length);
-  return SUCCEEDED(hr);
+  return hr;
+}
+
+HRESULT TsfUtil::SetSelectionToRangeEnd(ITfContext* ctx, TfEditCookie cookie,
+                                        ITfRange* range) noexcept {
+  if (ctx == nullptr || range == nullptr) {
+    return E_INVALIDARG;
+  }
+  ITfRange* caret = nullptr;
+  HRESULT hr = range->Clone(&caret);
+  if (FAILED(hr) || caret == nullptr) {
+    return FAILED(hr) ? hr : E_UNEXPECTED;
+  }
+  hr = caret->Collapse(cookie, TF_ANCHOR_END);
+  if (SUCCEEDED(hr)) {
+    TF_SELECTION selection{};
+    selection.range = caret;
+    selection.style.ase = TF_AE_END;
+    selection.style.fInterimChar = FALSE;
+    hr = ctx->SetSelection(cookie, 1, &selection);
+  }
+  caret->Release();
+  return hr;
 }
 
 void TsfUtil::CodeToWide(StringView code, wchar_t* out, int outCapacity) noexcept {

@@ -30,7 +30,7 @@ rem allowed imports (positive allowlist: any unlisted third-party DLL fails the 
 set "ALLOWED=kernel32.dll user32.dll gdi32.dll gdiplus.dll advapi32.dll shell32.dll shlwapi.dll ole32.dll oleaut32.dll uuid.dll msctf.dll version.dll shcore.dll comctl32.dll imm32.dll setupapi.dll bcrypt.dll cryptbase.dll ntdll.dll kernelbase.dll api-ms-win-"
 
 set "FAILED=0"
-for %%F in ("%BIN%\noadime-tsf-%ARCH%.dll" "%BIN%\noadime-reg-%ARCH%.exe" "%BIN%\noadime-dict-%ARCH%.exe") do (
+for %%F in ("%BIN%\noadime-tsf-%ARCH%.dll" "%BIN%\noadime-reg-%ARCH%.exe" "%BIN%\noadime-dict-%ARCH%.exe" "%BIN%\noadime-settings.exe") do (
     if not exist "%%~F" (
         echo [check-imports] error: missing %%~F
         set "FAILED=1"
