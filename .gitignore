@@ -21,6 +21,7 @@ noadime.nsis.log
 *.key
 *.pfx
 *.p12
+certs/private/
 id_rsa
 id_ed25519
 id_ecdsa

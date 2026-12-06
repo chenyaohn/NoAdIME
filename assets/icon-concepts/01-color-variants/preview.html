@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>NoADIME 01 color variants</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 2200px; min-height: 1120px; }
+    body {
+      padding: 72px 88px 64px;
+      background:
+        radial-gradient(circle at 8% 3%, rgba(100, 216, 255, .13), transparent 25%),
+        linear-gradient(145deg, #f5f7f3, #e8efea);
+      color: #17383b;
+      font-family: "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    }
+    header { display: flex; justify-content: space-between; align-items: flex-end; padding: 0 8px 34px; }
+    .eyebrow { margin-bottom: 12px; color: #2f8880; font-size: 20px; font-weight: 700; letter-spacing: .17em; }
+    h1 { margin: 0; font-size: 58px; line-height: 1; letter-spacing: -.045em; }
+    .intro { width: 700px; padding-bottom: 4px; color: #607777; font-size: 22px; line-height: 1.55; text-align: right; }
+    .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 26px; }
+    .card { padding: 22px; border: 1px solid rgba(23, 71, 68, .11); border-radius: 34px; background: rgba(255, 255, 252, .84); box-shadow: 0 16px 36px rgba(26, 65, 62, .07); }
+    .label { display: flex; justify-content: space-between; align-items: center; height: 32px; color: #738b89; font-size: 15px; font-weight: 700; letter-spacing: .1em; }
+    .label strong { color: #2c7e75; }
+    .icon { aspect-ratio: 1; margin: 12px 0 22px; overflow: hidden; border-radius: 66px; box-shadow: 0 16px 28px rgba(20, 57, 55, .15); }
+    .icon img { display: block; width: 100%; height: 100%; }
+    h2 { margin: 0; font-size: 29px; letter-spacing: -.02em; }
+    p { min-height: 61px; margin: 9px 0 16px; color: #627878; font-size: 17px; line-height: 1.5; }
+    .palette { display: flex; gap: 8px; padding-top: 14px; border-top: 1px solid #e1e9e4; }
+    .swatch { width: 29px; height: 29px; border-radius: 9px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.07); }
+    .note { margin-left: auto; color: #718584; font-size: 14px; line-height: 29px; }
+    footer { display: flex; justify-content: space-between; padding: 30px 8px 0; color: #6c8381; font-size: 17px; }
+    footer strong { color: #2e7d74; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <div class="eyebrow">NOADIME · 01 COLOR STUDY</div>
+      <h1>「静中」配色四方向</h1>
+    </div>
+    <div class="intro">字形、比例和留白保持不变，只调整背景、主笔画与光标强调色。</div>
+  </header>
+
+  <main class="grid">
+    <section class="card">
+      <div class="label"><span>01</span><strong>推荐</strong></div>
+      <div class="icon"><img src="./01-ocean-ink.svg" alt="海夜青配色"></div>
+      <h2>海夜青</h2>
+      <p>深海军蓝比墨绿更有软件感，薄荷光标仍保留清爽与输入感。</p>
+      <div class="palette">
+        <span class="swatch" style="background:#0B3151"></span>
+        <span class="swatch" style="background:#F7F4EA"></span>
+        <span class="swatch" style="background:#64E0C5"></span>
+        <span class="note">现代 / 冷静</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="label"><span>02</span><strong>轻盈</strong></div>
+      <div class="icon"><img src="./02-cloud-blue.svg" alt="云水青配色"></div>
+      <h2>云水青</h2>
+      <p>浅冰蓝背景让“无打扰”更直观，橙色光标成为唯一视觉焦点。</p>
+      <div class="palette">
+        <span class="swatch" style="background:#DCEEF4"></span>
+        <span class="swatch" style="background:#0C394A"></span>
+        <span class="swatch" style="background:#FF846B"></span>
+        <span class="note">清透 / 亲和</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="label"><span>03</span><strong>高对比</strong></div>
+      <div class="icon"><img src="./03-ink-mint.svg" alt="墨夜薄荷配色"></div>
+      <h2>墨夜薄荷</h2>
+      <p>近乎墨黑的底配荧光薄荷，最利落，也更接近专业工具气质。</p>
+      <div class="palette">
+        <span class="swatch" style="background:#17211F"></span>
+        <span class="swatch" style="background:#F4F1E8"></span>
+        <span class="swatch" style="background:#A8E96F"></span>
+        <span class="note">锐利 / 理性</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="label"><span>04</span><strong>差异化</strong></div>
+      <div class="icon"><img src="./04-clay-warm.svg" alt="陶土暖橙配色"></div>
+      <h2>陶土暖橙</h2>
+      <p>暖陶土降低工具冷感，适合更有人情味、偏生活方式的产品表达。</p>
+      <div class="palette">
+        <span class="swatch" style="background:#B65B43"></span>
+        <span class="swatch" style="background:#FFF6E9"></span>
+        <span class="swatch" style="background:#F8D46D"></span>
+        <span class="note">温暖 / 独特</span>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>建议：品牌与工具感选 01「海夜青」；最轻、最清爽选 02「云水青」。</span>
+    <span><strong>当前推荐：01 海夜青</strong></span>
+  </footer>
+</body>
+</html>

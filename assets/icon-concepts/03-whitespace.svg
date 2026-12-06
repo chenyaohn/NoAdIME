@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>NoADIME icon concept 03 - Quiet Whitespace</title>
+  <rect width="1024" height="1024" fill="#F4F6F1"/>
+  <circle cx="946" cy="88" r="278" fill="#DDEBE5"/>
+  <rect x="138" y="138" width="748" height="748" rx="190" fill="#FFFEFA" stroke="#D7E3DD" stroke-width="14"/>
+  <path d="M512 244v528" fill="none" stroke="#133E42" stroke-width="64" stroke-linecap="round"/>
+  <rect x="326" y="352" width="372" height="222" rx="54" fill="none" stroke="#133E42" stroke-width="64"/>
+  <rect x="704" y="682" width="58" height="112" rx="29" fill="#FF866E"/>
+  <circle cx="733" cy="264" r="30" fill="#69D8BF"/>
+</svg>

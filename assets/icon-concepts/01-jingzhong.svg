@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>NoADIME icon concept 01 - Jingzhong</title>
+  <rect width="1024" height="1024" fill="#0B3A36"/>
+  <circle cx="936" cy="74" r="292" fill="#4AD3B6" opacity=".08"/>
+  <circle cx="70" cy="964" r="248" fill="#F6F1E5" opacity=".035"/>
+  <path d="M512 214v596" fill="none" stroke="#F7F3E8" stroke-width="78" stroke-linecap="round"/>
+  <rect x="306" y="342" width="412" height="250" rx="68" fill="none" stroke="#F7F3E8" stroke-width="78"/>
+  <rect x="739" y="730" width="98" height="30" rx="15" fill="#64DCC1"/>
+</svg>

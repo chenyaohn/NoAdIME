@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>NoADIME icon concepts</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 2400px; min-height: 1500px; }
+    body {
+      background:
+        radial-gradient(circle at 9% 4%, rgba(109, 220, 194, .16), transparent 28%),
+        linear-gradient(145deg, #f4f7f1 0%, #e9f0ea 100%);
+      color: #17383b;
+      font-family: "Noto Sans SC", "Microsoft YaHei", sans-serif;
+      padding: 88px 108px 86px;
+    }
+    header { display: flex; align-items: flex-end; justify-content: space-between; height: 172px; padding: 0 10px 42px; }
+    .eyebrow { color: #2f8f84; font-size: 24px; font-weight: 700; letter-spacing: .18em; margin-bottom: 15px; }
+    h1 { font-size: 70px; line-height: 1; margin: 0; letter-spacing: -.045em; font-weight: 800; }
+    .header-copy { width: 760px; color: #557274; font-size: 24px; line-height: 1.6; text-align: right; padding-bottom: 7px; }
+    .grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 30px; }
+    .card {
+      min-width: 0;
+      background: rgba(255, 255, 252, .82);
+      border: 1px solid rgba(26, 71, 70, .11);
+      border-radius: 42px;
+      padding: 26px 26px 24px;
+      box-shadow: 0 18px 42px rgba(27, 68, 64, .07);
+    }
+    .rank { display: flex; justify-content: space-between; align-items: center; height: 34px; color: #78918f; font-size: 17px; font-weight: 700; letter-spacing: .1em; }
+    .rank strong { color: #287b73; font-size: 17px; letter-spacing: .08em; }
+    .preview {
+      width: 100%;
+      aspect-ratio: 1;
+      border-radius: 82px;
+      overflow: hidden;
+      margin: 14px 0 27px;
+      box-shadow: 0 18px 34px rgba(22, 63, 61, .13), inset 0 0 0 1px rgba(255,255,255,.42);
+    }
+    .preview img { display: block; width: 100%; height: 100%; }
+    h2 { margin: 0; font-size: 35px; line-height: 1.2; letter-spacing: -.025em; }
+    .desc { min-height: 74px; margin: 12px 0 18px; color: #5c7374; font-size: 19px; line-height: 1.52; }
+    .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+    .tag { border-radius: 999px; padding: 7px 12px; background: #e6f2ed; color: #39766d; font-size: 15px; font-weight: 700; }
+    .scores { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; padding: 18px 0; border-top: 1px solid #e1e9e4; border-bottom: 1px solid #e1e9e4; }
+    .score { display: flex; justify-content: space-between; color: #6f8282; font-size: 16px; }
+    .score b { color: #173d3e; font-size: 16px; }
+    .size-check { display: flex; align-items: center; gap: 18px; margin-top: 21px; color: #7b8d8c; font-size: 14px; }
+    .mini-lg { width: 72px; height: 72px; border-radius: 17px; overflow: hidden; box-shadow: 0 5px 12px rgba(19, 57, 55, .13); }
+    .mini-sm { width: 42px; height: 42px; border-radius: 10px; overflow: hidden; box-shadow: 0 3px 7px rgba(19, 57, 55, .12); }
+    .size-check img { display: block; width: 100%; height: 100%; }
+    .footer { display: flex; justify-content: space-between; align-items: center; margin-top: 35px; padding: 0 10px; color: #718886; font-size: 18px; }
+    .footer strong { color: #2f7d74; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <div class="eyebrow">NOADIME · APP ICON EXPLORATION</div>
+      <h1>无广告中文输入法 · 图标五方向</h1>
+    </div>
+    <div class="header-copy">以“中 / 输入 / 克制”为共同核心，分别调整识别速度、软件感、留白与品牌态度。</div>
+  </header>
+
+  <main class="grid">
+    <section class="card">
+      <div class="rank"><span>01 / 综合首选</span><strong>静中</strong></div>
+      <div class="preview"><img src="./01-jingzhong.svg" alt="静中图标方案"></div>
+      <h2>静中</h2>
+      <p class="desc">最深色底配奶油白“中”，最小元素建立最强识别。</p>
+      <div class="tags"><span class="tag">直接</span><span class="tag">稳重</span><span class="tag">小尺寸清晰</span></div>
+      <div class="scores">
+        <div class="score"><span>相关性</span><b>5.0</b></div>
+        <div class="score"><span>简洁性</span><b>5.0</b></div>
+        <div class="score"><span>清爽</span><b>5.0</b></div>
+        <div class="score"><span>现代性</span><b>4.5</b></div>
+        <div class="score"><span>主题相关</span><b>5.0</b></div>
+        <div class="score"><span>记忆度</span><b>4.5</b></div>
+      </div>
+      <div class="size-check"><span>尺寸检查</span><span class="mini-lg"><img src="./01-jingzhong.svg" alt=""></span><span class="mini-sm"><img src="./01-jingzhong.svg" alt=""></span></div>
+    </section>
+
+    <section class="card">
+      <div class="rank"><span>02</span><strong>键帽</strong></div>
+      <div class="preview"><img src="./02-keycap.svg" alt="键帽图标方案"></div>
+      <h2>键帽</h2>
+      <p class="desc">把“中”收进实体键帽，功能联想最直接，触感亲和。</p>
+      <div class="tags"><span class="tag">输入动作</span><span class="tag">友好</span><span class="tag">高识别</span></div>
+      <div class="scores">
+        <div class="score"><span>相关性</span><b>5.0</b></div>
+        <div class="score"><span>简洁性</span><b>4.5</b></div>
+        <div class="score"><span>清爽</span><b>5.0</b></div>
+        <div class="score"><span>现代性</span><b>4.5</b></div>
+        <div class="score"><span>主题相关</span><b>5.0</b></div>
+        <div class="score"><span>记忆度</span><b>4.5</b></div>
+      </div>
+      <div class="size-check"><span>尺寸检查</span><span class="mini-lg"><img src="./02-keycap.svg" alt=""></span><span class="mini-sm"><img src="./02-keycap.svg" alt=""></span></div>
+    </section>
+
+    <section class="card">
+      <div class="rank"><span>03</span><strong>留白</strong></div>
+      <div class="preview"><img src="./03-whitespace.svg" alt="留白图标方案"></div>
+      <h2>留白</h2>
+      <p class="desc">浅底与细线条把“安静、无打扰”推到最前面。</p>
+      <div class="tags"><span class="tag">极简</span><span class="tag">轻盈</span><span class="tag">克制</span></div>
+      <div class="scores">
+        <div class="score"><span>相关性</span><b>4.5</b></div>
+        <div class="score"><span>简洁性</span><b>5.0</b></div>
+        <div class="score"><span>清爽</span><b>5.0</b></div>
+        <div class="score"><span>现代性</span><b>5.0</b></div>
+        <div class="score"><span>主题相关</span><b>4.5</b></div>
+        <div class="score"><span>记忆度</span><b>4.0</b></div>
+      </div>
+      <div class="size-check"><span>尺寸检查</span><span class="mini-lg"><img src="./03-whitespace.svg" alt=""></span><span class="mini-sm"><img src="./03-whitespace.svg" alt=""></span></div>
+    </section>
+
+    <section class="card">
+      <div class="rank"><span>04</span><strong>候选条</strong></div>
+      <div class="preview"><img src="./04-candidate-panel.svg" alt="候选条图标方案"></div>
+      <h2>候选条</h2>
+      <p class="desc">悬浮候选窗与三段候选词，软件功能表达最完整。</p>
+      <div class="tags"><span class="tag">输入法语义</span><span class="tag">软件感</span><span class="tag">清晰</span></div>
+      <div class="scores">
+        <div class="score"><span>相关性</span><b>5.0</b></div>
+        <div class="score"><span>简洁性</span><b>4.5</b></div>
+        <div class="score"><span>清爽</span><b>4.5</b></div>
+        <div class="score"><span>现代性</span><b>4.5</b></div>
+        <div class="score"><span>主题相关</span><b>5.0</b></div>
+        <div class="score"><span>记忆度</span><b>4.5</b></div>
+      </div>
+      <div class="size-check"><span>尺寸检查</span><span class="mini-lg"><img src="./04-candidate-panel.svg" alt=""></span><span class="mini-sm"><img src="./04-candidate-panel.svg" alt=""></span></div>
+    </section>
+
+    <section class="card">
+      <div class="rank"><span>05</span><strong>无扰标</strong></div>
+      <div class="preview"><img src="./05-noad-badge.svg" alt="无扰标图标方案"></div>
+      <h2>无扰标</h2>
+      <p class="desc">“中”与划除广告牌并置，把 NoAD 的品牌承诺说清楚。</p>
+      <div class="tags"><span class="tag">无广告</span><span class="tag">态度鲜明</span><span class="tag">品牌承诺</span></div>
+      <div class="scores">
+        <div class="score"><span>相关性</span><b>5.0</b></div>
+        <div class="score"><span>简洁性</span><b>4.0</b></div>
+        <div class="score"><span>清爽</span><b>4.5</b></div>
+        <div class="score"><span>现代性</span><b>4.5</b></div>
+        <div class="score"><span>主题相关</span><b>5.0</b></div>
+        <div class="score"><span>记忆度</span><b>5.0</b></div>
+      </div>
+      <div class="size-check"><span>尺寸检查</span><span class="mini-lg"><img src="./05-noad-badge.svg" alt=""></span><span class="mini-sm"><img src="./05-noad-badge.svg" alt=""></span></div>
+    </section>
+  </main>
+
+  <div class="footer">
+    <span>评估维度：相关性 · 简洁性 · 清爽 · 现代性 · 主题相关 · 记忆度</span>
+    <span><strong>建议：</strong>品牌优先选 01「静中」，功能优先选 04「候选条」，极简气质选 03「留白」。</span>
+  </div>
+</body>
+</html>
