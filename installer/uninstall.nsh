@@ -37,7 +37,7 @@ Function un.UninstallDataPage
   ${NSD_CreateRadioButton} 0 34u 100% 16u "保留用户数据和安装文件夹（推荐）"
   Pop $UninstallKeepRadio
   ${NSD_CreateLabel} 12u 53u -12u 30u \
-    "只移除程序与输入法注册。下次安装可直接覆盖，继续使用旧数据和设置。"
+    "移除输入法注册和可立即删除的程序文件；用户数据与安装标记保留。若 TSF 模块仍被系统进程占用，请先重启 Windows，再同路径安装。"
   Pop $2
 
   ${NSD_CreateRadioButton} 0 92u 100% 16u "删除用户数据和整个安装文件夹"
@@ -107,92 +107,365 @@ Function un.HasDotDot
   Pop $R1
 FunctionEnd
 
-; 仅当目录带有 NoAdIME 的 build.ver 标记且不是受限系统目录时，才允许递归删除。
-; 这既满足“选择删除时整目录清理”，也避免被篡改的 InstallDir 把系统目录当目标。
-Function un.RemoveInstallFolder
+Function un.DirectoryExists
+  ; 返回 $R0=1 表示 $INSTDIR 本身存在；空目录也视为存在。
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR") i .r1'
+  StrCpy $R0 "0"
+  ${If} $1 != -1
+    IntOp $1 $1 & 16
+    ${If} $1 != 0
+      StrCpy $R0 "1"
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+Function un.SecureCleanupDirectory
+  StrCpy $0 "1"
+  CreateDirectory "$COMMONPROGRAMDATA\NoAdIME"
+  CreateDirectory "$COMMONPROGRAMDATA\NoAdIME\Cleanup"
+
+  System::Call 'kernel32::GetFileAttributesW(w "$COMMONPROGRAMDATA\NoAdIME") i .r1'
+  ${If} $1 == -1
+    Return
+  ${EndIf}
+  IntOp $1 $1 & 1024
+  ${If} $1 != 0
+    Return
+  ${EndIf}
+  System::Call 'kernel32::GetFileAttributesW(w "$COMMONPROGRAMDATA\NoAdIME\Cleanup") i .r1'
+  ${If} $1 == -1
+    Return
+  ${EndIf}
+  IntOp $1 $1 & 1024
+  ${If} $1 != 0
+    Return
+  ${EndIf}
+
+  ExecWait '"$WINDIR\System32\icacls.exe" "$COMMONPROGRAMDATA\NoAdIME" /setowner "*S-1-5-32-544" /C /Q' $2
+  ${If} $2 != 0
+    Return
+  ${EndIf}
+  ExecWait '"$WINDIR\System32\icacls.exe" "$COMMONPROGRAMDATA\NoAdIME" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" /C /Q' $2
+  ${If} $2 != 0
+    Return
+  ${EndIf}
+  ExecWait '"$WINDIR\System32\icacls.exe" "$COMMONPROGRAMDATA\NoAdIME\Cleanup" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" /C /Q' $2
+  ${If} $2 != 0
+    Return
+  ${EndIf}
+  System::Call 'kernel32::GetFileAttributesW(w "$COMMONPROGRAMDATA\NoAdIME") i .r1'
+  ${If} $1 == -1
+    Return
+  ${EndIf}
+  IntOp $1 $1 & 1024
+  ${If} $1 != 0
+    Return
+  ${EndIf}
+  System::Call 'kernel32::GetFileAttributesW(w "$COMMONPROGRAMDATA\NoAdIME\Cleanup") i .r1'
+  ${If} $1 == -1
+    Return
+  ${EndIf}
+  IntOp $1 $1 & 1024
+  ${If} $1 != 0
+    Return
+  ${EndIf}
+  StrCpy $0 "0"
+FunctionEnd
+
+Function un.ValidateInstallFolder
+  ; 删除模式在注销、改注册表或删除任何文件之前运行。
+  ; 返回 $0=0 表示可以递归删除，$0=1 表示拒绝。
+  StrCpy $0 "1"
   StrLen $R2 "$INSTDIR"
   ${If} $R2 <= 3
-    Goto un_remove_folder_unsafe
+    Return
+  ${EndIf}
+  ${If} $R2 > 200
+    Return
   ${EndIf}
   ${IfNot} ${FileExists} "$INSTDIR\config\build.ver"
-    Goto un_remove_folder_unsafe
+    Return
   ${EndIf}
   Call un.HasDotDot
   ${If} $R0 == "1"
-    Goto un_remove_folder_unsafe
+    Return
   ${EndIf}
 
   ReadEnvStr $R1 "SystemRoot"
   ${If} $R1 != ""
     Call un.IsPrefix
     ${If} $R0 == "1"
-      Goto un_remove_folder_unsafe
+      Return
     ${EndIf}
   ${EndIf}
   ReadEnvStr $R1 "windir"
   ${If} $R1 != ""
     Call un.IsPrefix
     ${If} $R0 == "1"
-      Goto un_remove_folder_unsafe
+      Return
     ${EndIf}
   ${EndIf}
   ReadEnvStr $R1 "ProgramFiles"
   ${If} $R1 != ""
     Call un.IsPrefix
     ${If} $R0 == "1"
-      Goto un_remove_folder_unsafe
+      Return
     ${EndIf}
   ${EndIf}
   ReadEnvStr $R1 "ProgramFiles(x86)"
   ${If} $R1 != ""
     Call un.IsPrefix
     ${If} $R0 == "1"
-      Goto un_remove_folder_unsafe
+      Return
     ${EndIf}
   ${EndIf}
   ReadEnvStr $R1 "ProgramW6432"
   ${If} $R1 != ""
     Call un.IsPrefix
     ${If} $R0 == "1"
-      Goto un_remove_folder_unsafe
+      Return
     ${EndIf}
   ${EndIf}
   ReadEnvStr $R1 "SystemDrive"
   StrCpy $R1 "$R1\ProgramData"
   Call un.IsPrefix
   ${If} $R0 == "1"
-    Goto un_remove_folder_unsafe
+    Return
   ${EndIf}
   ReadEnvStr $R1 "SystemDrive"
   StrCpy $R1 "$R1\Users"
   Call un.IsPrefix
   ${If} $R0 == "1"
-    Goto un_remove_folder_unsafe
+    Return
+  ${EndIf}
+  StrCpy $0 "0"
+FunctionEnd
+
+Function un.PrepareCleanupState
+  ; 在任何破坏性卸载操作前先提交可恢复状态。
+  ; 如果上一轮哨兵仍存在，说明 Windows 尚未处理到队列末尾，不能重复排入路径删除。
+  StrCpy $0 "1"
+  StrCpy $8 "0"
+  StrCpy $4 ""
+  StrCpy $5 "0"
+  ReadRegDWORD $8 HKLM "${APP_KEY}" "CleanupPending"
+  ReadRegStr $4 HKLM "${APP_KEY}" "CleanupMarkerPath"
+  ReadRegDWORD $5 HKLM "${APP_KEY}" "CleanupMarkerReady"
+  ${If} $8 == 1
+    StrCpy $CleanupMarkerPath $4
+    StrCpy $CleanupMarkerReady $5
+    ${If} $CleanupMarkerReady == 1
+      IfFileExists "$CleanupMarkerPath" un_prepare_pending un_prepare_new_marker
+      un_prepare_pending:
+        StrCpy $0 "2"
+        Return
+      un_prepare_new_marker:
+        ; 哨兵已消失，旧队列已处理；可以再尝试一次清理。
+    ${EndIf}
   ${EndIf}
 
-  SetOutPath "$TEMP"
-  RMDir /r /REBOOTOK "$INSTDIR"
+  StrCpy $CleanupOldInstallDir "$INSTDIR"
+  StrCpy $CleanupMarkerPath ""
+  Call un.SecureCleanupDirectory
+  ${If} $0 != "0"
+    Goto un_prepare_failed
+  ${EndIf}
+  ClearErrors
+  GetTempFileName $CleanupMarkerPath "$COMMONPROGRAMDATA\NoAdIME\Cleanup"
+  IfErrors un_prepare_failed
+  StrCmp $CleanupMarkerPath "" un_prepare_failed
+
+  ClearErrors
+  WriteRegStr HKLM "${APP_KEY}" "InstallDir" "$INSTDIR"
+  WriteRegStr HKLM "${APP_KEY}" "CleanupMarkerPath" "$CleanupMarkerPath"
+  WriteRegDWORD HKLM "${APP_KEY}" "CleanupMarkerReady" 0
+  WriteRegDWORD HKLM "${APP_KEY}" "CleanupPending" 1
+  IfErrors un_prepare_failed
+  StrCpy $0 "0"
   Return
 
-  un_remove_folder_unsafe:
-    MessageBox MB_ICONSTOP|MB_OK \
-      "为保护系统安全，未递归删除以下安装目录：$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\n该目录不是有效的 NoAdIME 安装目录，或位于系统保留位置。程序和用户数据已按清单清理。"
+  un_prepare_failed:
+    ; 未开始注销/删除文件；清掉本次新哨兵，并恢复原有恢复状态。
+    ${If} $CleanupMarkerPath != ""
+      Delete "$CleanupMarkerPath"
+    ${EndIf}
+    ${If} $8 == 1
+      WriteRegStr HKLM "${APP_KEY}" "CleanupMarkerPath" "$4"
+      WriteRegDWORD HKLM "${APP_KEY}" "CleanupMarkerReady" $5
+      WriteRegDWORD HKLM "${APP_KEY}" "CleanupPending" 1
+    ${Else}
+      DeleteRegValue HKLM "${APP_KEY}" "CleanupMarkerPath"
+      DeleteRegValue HKLM "${APP_KEY}" "CleanupMarkerReady"
+      DeleteRegValue HKLM "${APP_KEY}" "CleanupPending"
+    ${EndIf}
+    StrCpy $0 "1"
+FunctionEnd
+
+Function un.ScheduleBootCleanup
+  ; 在下次启动、TSF 宿主加载之前再次删除整个目录。仅依赖
+  ; PendingFileRenameOperations 无法删除关机阶段被 TSF 重新创建的数据文件。
+  StrCpy $0 "1"
+  Call un.SecureCleanupDirectory
+  ${If} $0 != "0"
+    Return
+  ${EndIf}
+  SetOutPath "$COMMONPROGRAMDATA\NoAdIME\Cleanup"
+  File "finish-uninstall.ps1"
+  IfFileExists "$COMMONPROGRAMDATA\NoAdIME\Cleanup\finish-uninstall.ps1" 0 un_boot_cleanup_failed
+  ExecWait '"$WINDIR\System32\icacls.exe" "$COMMONPROGRAMDATA\NoAdIME\Cleanup\finish-uninstall.ps1" /inheritance:r /grant:r "*S-1-5-18:F" "*S-1-5-32-544:F" /C /Q' $2
+  ${If} $2 != 0
+    Delete "$COMMONPROGRAMDATA\NoAdIME\Cleanup\finish-uninstall.ps1"
+    Return
+  ${EndIf}
+
+  ; 使用命令行任务定义，兼容 Windows 10/11 不同版本的 Task XML schema。
+  ; PowerShell 和本脚本路径由受控常量组成，均不含空格。
+  ExecWait '"$WINDIR\System32\schtasks.exe" /Create /TN "NoAdIME Cleanup" /SC ONSTART /DELAY 0000:02 /RU SYSTEM /RL HIGHEST /TR "$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $COMMONPROGRAMDATA\NoAdIME\Cleanup\finish-uninstall.ps1" /F' $2
+  ClearErrors
+  FileOpen $1 "$COMMONPROGRAMDATA\NoAdIME\Cleanup\schedule-task.log" w
+  ${IfNot} ${Errors}
+    FileWrite $1 "schtasks exit code: $2$\r$\n"
+    FileClose $1
+  ${EndIf}
+  ${If} $2 != 0
+    Goto un_boot_cleanup_failed
+  ${EndIf}
+  Delete "$COMMONPROGRAMDATA\NoAdIME\Cleanup\schedule-task.log"
+  StrCpy $0 "0"
+  Return
+
+  un_boot_cleanup_failed:
+    StrCpy $0 "1"
+FunctionEnd
+
+Function un.DeleteBootCleanupTask
+  ; 返回 $0=0 表示任务不存在或删除成功。
+  StrCpy $0 "1"
+  ExecWait '"$WINDIR\System32\schtasks.exe" /Delete /TN "NoAdIME Cleanup" /F' $1
+  ${If} $1 == 0
+    StrCpy $0 "0"
+    Return
+  ${EndIf}
+  ExecWait '"$WINDIR\System32\schtasks.exe" /Query /TN "NoAdIME Cleanup"' $1
+  ${If} $1 != 0
+    StrCpy $0 "0"
+  ${EndIf}
+FunctionEnd
+
+Function un.QueueCleanupMarker
+  ; 在目标目录删除请求之后追加一个唯一文件删除请求，作为重启队列屏障。
+  StrCpy $0 "1"
+  ${If} $CleanupMarkerPath == ""
+    Return
+  ${EndIf}
+  IfFileExists "$CleanupMarkerPath" 0 un_queue_marker_failed
+  System::Call 'kernel32::MoveFileExW(w "$CleanupMarkerPath", p 0, i 4) i .r1'
+  ${If} $1 == 0
+    Goto un_queue_marker_failed
+  ${EndIf}
+  ; MoveFileExW 已成功登记删除，即使随后注册表写入失败也要保留重启标志。
+  SetRebootFlag true
+  ClearErrors
+  WriteRegDWORD HKLM "${APP_KEY}" "CleanupMarkerReady" 1
+  IfErrors un_queue_marker_failed
+  StrCpy $0 "0"
+  Return
+  un_queue_marker_failed:
+    StrCpy $0 "1"
+FunctionEnd
+
+Function un.RemoveInstallFolder
+  ; 本函数只负责一次整目录删除。删除失败不会继续清理 data/dict/config，
+  ; 也不会清除 APP_KEY；安装器会在下次启动时先恢复这里的状态。
+  StrCpy $FolderCleanupStatus "2"
+  SetOutPath "$TEMP"
+  SetRebootFlag false
+  ClearErrors
+  RMDir /r /REBOOTOK "$INSTDIR"
+  ; 若递归后只剩空根目录，仍需显式移除该目录项。
+  ClearErrors
+  RMDir "$INSTDIR"
+
+  Call un.DirectoryExists
+  ${If} $R0 == "1"
+    Goto un_remove_folder_remains
+  ${EndIf}
+  Goto un_remove_folder_done
+
+  un_remove_folder_remains:
+    ; 目录仍存在时，只有 NSIS 明确设置了重启标志才认为删除已排队。
+    IfRebootFlag un_remove_folder_pending un_remove_folder_failed
+
+  un_remove_folder_pending:
+    Call un.ScheduleBootCleanup
+    ${If} $0 != "0"
+      Goto un_remove_folder_failed
+    ${EndIf}
+    Call un.QueueCleanupMarker
+    ${If} $0 != "0"
+      Goto un_remove_folder_failed
+    ${EndIf}
+    SetRebootFlag true
+    StrCpy $FolderCleanupStatus "1"
+    Return
+
+  un_remove_folder_done:
+    ; 整个目录已不存在，才清除恢复记录。
+    Call un.DeleteBootCleanupTask
+    ${If} $0 != "0"
+      Goto un_remove_folder_failed
+    ${EndIf}
+    Delete "$CleanupMarkerPath"
+    DeleteRegKey HKLM "${APP_KEY}"
+    RMDir /r "$COMMONPROGRAMDATA\NoAdIME\Cleanup"
+    RMDir "$COMMONPROGRAMDATA\NoAdIME"
+    StrCpy $FolderCleanupStatus "0"
+    Return
+
+  un_remove_folder_failed:
+    ; 保留 CleanupPending=1 / Ready=0，安装器以后可以重试；不谎报成功。
+    StrCpy $FolderCleanupStatus "2"
 FunctionEnd
 
 ; 卸载节里的 Call 只能调用 `un.` 前缀的函数（NSIS 硬性规则）。
 Function un.UninstallMain
-  ; ── 1) 静默分支的保守默认值
-  ; 交互式路径已在 un.UninstallDataPageLeave 中写入选择。静默卸载不显示页面，
-  ; 因此这里明确走“保留”，绝不能依赖 MessageBox/页面在 /S 下的隐式行为。
+  ; 静默卸载默认保留；只有构建期测试开关可覆盖此默认值。
   ${If} ${Silent}
     StrCpy $DeleteUserData "0"
-    ; 构建期测试开关，只用于无人值守执行删除分支；发布包装不定义。
     !ifdef NOADIME_TEST_DELETE_USER_DATA
       StrCpy $DeleteUserData "1"
     !endif
   ${EndIf}
 
-  ; ── 2) 注销 TIP（两个位宽都要清）
+  SetRebootFlag false
+  StrCpy $FolderCleanupStatus "0"
+
+  ; 删除模式必须先验证路径并提交恢复状态。验证或状态提交失败时，任何
+  ; TSF 注册、注册表和文件都不动，避免出现“删了一半、失去识别标记”。
+  ${If} $DeleteUserData == "1"
+    Call un.ValidateInstallFolder
+    ${If} $0 != "0"
+      MessageBox MB_ICONSTOP|MB_OK \
+        "为保护系统安全，NoAdIME 未删除以下目录，也未执行其他卸载清理：$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\n安装标记缺失或路径不安全。请先检查安装目录。"
+      SetErrorLevel 25
+      Return
+    ${EndIf}
+    Call un.PrepareCleanupState
+    ${If} $0 == "2"
+      MessageBox MB_ICONEXCLAMATION|MB_OK \
+        "上一次卸载的重启清理仍未完成。请先重启 Windows，再运行安装器完成清理。此次没有改动文件。"
+      SetErrorLevel 24
+      Return
+    ${EndIf}
+    ${If} $0 != "0"
+      MessageBox MB_ICONSTOP|MB_OK \
+        "无法建立卸载恢复标记，因此没有开始删除。请检查 %ProgramData%\NoAdIME\Cleanup 的写入权限后重试。"
+      SetErrorLevel 25
+      Return
+    ${EndIf}
+  ${EndIf}
+
+  ; ── 1) 注销 TIP（两个位宽都要清）
   ${If} ${FileExists} "$INSTDIR\noadime-reg-x64.exe"
     ExecWait '"$INSTDIR\noadime-reg-x64.exe" unregister' $0
   ${EndIf}
@@ -205,129 +478,77 @@ Function un.UninstallMain
   DeleteRegKey HKLM "SOFTWARE\Classes\WOW6432Node\CLSID\${TIP_CLSID}"
   DeleteRegKey HKLM "SOFTWARE\Microsoft\CTF\TIP\${TIP_CLSID}"
   DeleteRegKey HKLM "SOFTWARE\WOW6432Node\Microsoft\CTF\TIP\${TIP_CLSID}"
-  ; Win10/11 语言条使用当前用户 InputMethodTips；只删 HKLM 会留下可切换残条。
   DeleteRegValue HKCU "Control Panel\International\User Profile\zh-Hans-CN" \
     "0804:${TIP_CLSID}{C7D2B4A5-1E3F-4A6B-8C9D-0E1F2A3B4C5D}"
-  DeleteRegKey HKLM "${UNINST_KEY}"
-  Delete "$SMPROGRAMS\NoAdIME\NoAdIME 设置.lnk"
-  RMDir "$SMPROGRAMS\NoAdIME"
 
-  ; ── 2b) 让常驻进程先把 TIP 卸下来，再删文件
-  ; 顺序是有讲究的：注册表刚被清空 + 广播 WM_SETTINGCHANGE 之后，
-  ; MSCTF 会把不再被引用的文本服务模块从宿主进程里卸载。先广播、后删文件，
-  ; 才有一线机会不重启就删掉正被映射的 DLL。原来这两句放在第 5 步（文件已经
-  ; 删过一轮之后）才发广播，等于把唯一能救场的时机浪费在事后。
+  ; 先通知 CTF/Explorer 释放 TIP。这里不使用 /REBOOTOK 删除单个 DLL：
+  ; 删除分支由后面的整目录事务统一安排；保留分支则让锁定 DLL 留在原处，
+  ; 安装器通过 PrecheckInstall 检测并阻止重启前同路径覆盖。
   SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Software\Microsoft\CTF" /TIMEOUT=1000
-
-  ; 广播之后**等**宿主把模块放掉 —— 但不用固定的 Sleep。
-  ; 这里原来写的是 `Sleep 800`，实测（真机）800 ms 之后 DLL 仍被 explorer.exe
-  ; 与另一个 TSF 宿主映射着，删除照旧失败。固定等待的问题在于它是赌：
-  ; 赌短了没用，赌长了白等。改成"最多等 3 秒（10 × 300ms），一旦可写就立刻往下"。
-  ; 判定手段是 FileOpen 追加打开（要写权限，但不写任何字节）：
-  ; 被映像映射的 PE 文件会拒绝一切写打开，所以"能打开"就等于"已经放掉"。
-  ; 文件不存在时整段跳过（否则 FileOpen "a" 会把它创建出来）。
   StrCpy $3 "0"
-  IfFileExists "$INSTDIR\noadime-tsf-x64.dll" 0 wait_done
-  wait_loop:
+  IfFileExists "$INSTDIR\noadime-tsf-x64.dll" 0 un_wait_x86
+  un_wait_x64_loop:
     ClearErrors
     FileOpen $9 "$INSTDIR\noadime-tsf-x64.dll" a
-    IfErrors 0 wait_released
+    IfErrors 0 un_wait_x64_released
     IntOp $3 $3 + 1
-    IntCmp $3 10 wait_done
+    IntCmp $3 10 un_wait_x86
     Sleep 300
-    Goto wait_loop
-  wait_released:
+    Goto un_wait_x64_loop
+  un_wait_x64_released:
     FileClose $9
-  wait_done:
+  un_wait_x86:
+  StrCpy $3 "0"
+  IfFileExists "$INSTDIR\noadime-tsf-x86.dll" 0 un_wait_done
+  un_wait_x86_loop:
+    ClearErrors
+    FileOpen $9 "$INSTDIR\noadime-tsf-x86.dll" a
+    IfErrors 0 un_wait_x86_released
+    IntOp $3 $3 + 1
+    IntCmp $3 10 un_wait_done
+    Sleep 300
+    Goto un_wait_x86_loop
+  un_wait_x86_released:
+    FileClose $9
+  un_wait_done:
 
-  ; ── 3) 删程序文件（先删程序，再按用户选择处理数据）
-  ; **不要** `RMDir /r "$INSTDIR\dict"`：dict\ 里躺着用户数据 dict\user.dict。
-  ; 原来这一行在第 4 步之前执行，等于无论用户选"保留"还是"删除"，user.dict
-  ; 都已经先被删掉了 —— 这就是 A5 明令禁止的"部分删除路径"：词频和短语被
-  ; 保留、已导入词库却消失。程序数据逐文件点名删，用户数据只由第 4 步处置。
-  Delete "$INSTDIR\dict\main.dict"
-  Delete "$INSTDIR\dict\scheme.bin"
-  Delete "$INSTDIR\dict\BUILD-NOTES.txt"
-  ; TIP 的两个 DLL 用 /REBOOTOK。
-  ; 实测（真机，卸载后立即核查）：noadime-tsf-x64.dll 留在原地，
-  ; `tasklist /m noadime-tsf-x64.dll` 显示 explorer.exe 正加载着它 ——
-  ; 这既是"Windows 真的把这个 TIP 激活了"的铁证，也是残留的成因：
-  ; 映射中的 PE 映像持有不带 FILE_SHARE_DELETE 的句柄，Delete 必然失败。
-  ; NSIS 的 Delete 失败时**不中止**、只把错误码放进 $0，于是卸载器
-  ; 报告成功、程序目录看着也空了，只剩一个 DLL，A3 的"安装目录残留 0"直接挂。
-  ; /REBOOTOK 的语义正是这个场景：现在删不掉就登记进 PendingFileRenameOperations，
-  ; 由系统在下次启动时删除。两个注册助手同理会撞上"文件正在执行"。
-  ; 注意 `/REBOOTOK` 写在路径**前面**。
-  Delete /REBOOTOK "$INSTDIR\noadime-tsf-x64.dll"
-  Delete /REBOOTOK "$INSTDIR\noadime-tsf-x86.dll"
-  Delete /REBOOTOK "$INSTDIR\noadime-reg-x64.exe"
-  Delete /REBOOTOK "$INSTDIR\noadime-reg-x86.exe"
-  Delete /REBOOTOK "$INSTDIR\noadime-settings.exe"
-  ; 通配的这两行保留，用来兜住未来新增的模块；它们删不掉的会由上面
-  ; 显式的 /REBOOTOK 那四行负责登记。
-  Delete "$INSTDIR\*.dll"
-  Delete "$INSTDIR\*.exe"
-  Delete "$INSTDIR\noadime.ico"
-  Delete "$INSTDIR\LICENSE"
-  Delete "$INSTDIR\LICENSES.md"
-  Delete "$INSTDIR\README.md"
-  Delete "$INSTDIR\BUILD-NOTES.md"
-  Delete "$INSTDIR\custom_phrases.sample.txt"
-  Delete "$INSTDIR\import-dict.cmd"
-  RMDir /r "$INSTDIR\tools"
-
-  ; ── 4) 用户数据：四项同去同留（禁止部分删除）
+  ; ── 2) 两种卸载策略严格分离。
   ${If} $DeleteUserData == "1"
-    ; 「删」在这里不是一次性动作，是一个需要复核的循环。
-    ; 原因来自真机实测：跑到第 4 步时 TIP 可能仍然活着（第 3 步的 /REBOOTOK 已经
-    ; 说明 DLL 还删不掉、宿主还映射着它），而活着的 TIP 会在下一个写盘周期把刚被
-    ; 删掉的 userfreq.bin 原样写回来。于是"选了删除"的结果变成"卸载器说删了、
-    ; 重启之后文件还在" —— A3 的"安装目录残留 0"挂掉，而且是不可解释地挂掉。
-    ; 处理办法是复核：三类文件全部消失才收手，最多 5 轮、每轮 400 ms。
-    ; 多删几次无害（Delete 对不存在的文件不算错）。
-    StrCpy $4 "0"
-    delete_user_data_loop:
-      Delete "$INSTDIR\data\userfreq.bin"
-      Delete "$INSTDIR\dict\user.dict"
-      Delete "$INSTDIR\data\custom_phrases.txt"
-      Delete "$INSTDIR\data\settings.ini"
-      ; 词频文件的两个伴生物（见 src/core/user/UserFreqStore.cpp:96 与 :411）：
-      ;   userfreq.bin.corrupt-<epochms>  损坏文件被改名备份出来的，是同一份数据的
-      ;                                   另一个拷贝 —— 用户选删除就必须一起删，
-      ;                                   否则"已删除"是谎话
-      ;   userfreq.bin.tmp-<pid>-<n>      原子写的中转文件，写失败会留在原地，纯垃圾
-      ; 原来这两个通配一条都没有，卸载完 data\ 里会平白多出若干掉落物（QA 复核 N-5）。
-      Delete "$INSTDIR\data\userfreq.bin.corrupt-*"
-      IntOp $4 $4 + 1
-      ${IfNot} ${FileExists} "$INSTDIR\data\userfreq.bin"
-      ${AndIfNot} ${FileExists} "$INSTDIR\dict\user.dict"
-      ${AndIfNot} ${FileExists} "$INSTDIR\data\custom_phrases.txt"
-      ${AndIfNot} ${FileExists} "$INSTDIR\data\settings.ini"
-        Goto delete_user_data_done
-      ${EndIf}
-      IntCmp $4 5 delete_user_data_done
-      Sleep 400
-      Goto delete_user_data_loop
-    delete_user_data_done:
-    Delete "$INSTDIR\data\KEPT-DATA.txt"
-    ; 复核窗口过了还在的，说明活着的宿主根本不肯放手。再删一次，这次带
-    ; /REBOOTOK：删不掉就登记进 PendingFileRenameOperations，由系统下次启动删除。
-    ; 这一步是必需的而不是多余的 —— 少了它，被写回来的词频文件会一直活到重启之后，
-    ; 用户明明选了删除却永远删不掉，而且没有任何机制会再碰它一次。
-    Delete /REBOOTOK "$INSTDIR\data\userfreq.bin"
-    Delete /REBOOTOK "$INSTDIR\dict\user.dict"
-    Delete /REBOOTOK "$INSTDIR\data\custom_phrases.txt"
-    Delete /REBOOTOK "$INSTDIR\data\settings.ini"
+    ; 删除模式不逐项删 data/dict/config，也不提前删除 build.ver。
+    ; 整目录删除仅在最后执行一次，RMDir /r /REBOOTOK 负责登记锁定项。
   ${Else}
-    ; 保留说明文件，让用户知道留下的东西是什么（A3 例外条款）。
-    ; **只列实际存在的文件**。原来这里无条件写死三行，而实测那一轮只造了
-    ; custom_phrases.txt，另外两行对应的路径压根没生成过 —— 于是这份专门
-    ; 用来告诉用户"留下了什么"的文件，向用户承诺了三个不存在的文件。
-    ; 一个说假话的说明文件比没有说明文件更糟：用户会照着它去找、去找不到、
-    ; 然后合理怀疑整个卸载过程。逐项 FileExists 判定，存在才写。
-    ; 第二件事：一条都数不出来时**根本不写这个文件**（QA 复核 N-8）。文案是
-    ; "The following user data was kept:"，紧跟零条内容，等于自相矛盾。
-    ; 所以先累计"留下了一条吗"和"清单正文"，最后才决定要不要落盘。
+    ; 保留模式只删除 payload 清单中的程序文件，绝不使用 *.dll/*.exe 通配。
+    ; 这样不会误删用户自己放在安装目录中的文件，也不会留下按路径生效的
+    ; 重启删除项去误删下次安装生成的新 DLL。
+    Delete "$INSTDIR\noadime-tsf-x64.dll"
+    Delete "$INSTDIR\noadime-tsf-x86.dll"
+    Delete "$INSTDIR\noadime-reg-x64.exe"
+    Delete "$INSTDIR\noadime-reg-x86.exe"
+    Delete "$INSTDIR\noadime-dict-x64.exe"
+    Delete "$INSTDIR\noadime-settings.exe"
+    Delete "$INSTDIR\dict\main.dict"
+    Delete "$INSTDIR\dict\scheme.bin"
+    Delete "$INSTDIR\dict\BUILD-NOTES.txt"
+    Delete "$INSTDIR\noadime.ico"
+    Delete "$INSTDIR\LICENSE"
+    Delete "$INSTDIR\LICENSES.md"
+    Delete "$INSTDIR\README.md"
+    Delete "$INSTDIR\BUILD-NOTES.md"
+    Delete "$INSTDIR\custom_phrases.sample.txt"
+    Delete "$INSTDIR\import-dict.cmd"
+
+    ; 仅清理安装事务中间目录和程序日志。data、dict\user.dict、config\build.ver
+    ; 一律保留；不递归删除用户可写的 tools/ 或其它未知目录。
+    SetOutPath "$TEMP"
+    RMDir /r "$INSTDIR\${STAGING_DIR}"
+    RMDir /r "$INSTDIR\${BACKUP_DIR}"
+    ; .keep-data / .keep-dict 可能是上一次安装中断时尚未恢复的用户数据，保留以供人工恢复。
+    RMDir /r "$INSTDIR\data\logs"
+    RMDir "$INSTDIR\dict"
+    RMDir "$INSTDIR\data"
+    RMDir "$INSTDIR\tools"
+
+    ; 生成准确的保留数据清单。先确保 data 目录存在，避免 FileOpen 静默失败。
     StrCpy $6 "0"
     StrCpy $7 ""
     ${If} ${FileExists} "$INSTDIR\data\userfreq.bin"
@@ -346,9 +567,6 @@ Function un.UninstallMain
       StrCpy $6 "1"
       StrCpy $7 "$7  data\settings.ini        (input settings)$\r$\n"
     ${EndIf}
-    ; 损坏备份也是用户数据（同一份词频的旧拷贝），存在就要在清单里出现，
-    ; 否则 C.3b 的"完备性"不成立。NSIS 没有通配版 FileExists，只能用 FindFirst
-    ; 探一次；探不到时 $R9 为空串，此时不调 FindClose（句柄本来就没建立）。
     FindFirst $R8 $R9 "$INSTDIR\data\userfreq.bin.corrupt-*"
     ${If} $R9 != ""
       StrCpy $6 "1"
@@ -356,115 +574,56 @@ Function un.UninstallMain
       FindClose $R8
     ${EndIf}
     ${If} $6 == "1"
+      CreateDirectory "$INSTDIR\data"
+      ClearErrors
       FileOpen $1 "$INSTDIR\data\KEPT-DATA.txt" w
-      FileWrite $1 "NoAdIME was uninstalled. The following user data was kept:$\r$\n"
-      FileWrite $1 "$7"
-      FileWrite $1 "$\r$\nYou may delete this folder manually at any time.$\r$\n"
-      FileClose $1
+      ${IfNot} ${Errors}
+        FileWrite $1 "NoAdIME was uninstalled. The following user data was kept:$\r$\n"
+        FileWrite $1 "$7"
+        FileWrite $1 "$\r$\nYou may delete this folder manually at any time.$\r$\n"
+        FileClose $1
+      ${EndIf}
     ${Else}
-      ; 什么都没留下 → 不写说明文件；顺手把上一次卸载可能留下的旧说明清掉，
-      ; 否则它会继续对用户承诺一堆早就被删掉的文件。
       Delete "$INSTDIR\data\KEPT-DATA.txt"
     ${EndIf}
   ${EndIf}
 
-  ; data\userfreq.bin.tmp-<pid>-<n> 是原子写的中转文件，没有任何语义、谁都不会去读。
-  ; 它跟"保留哪四项"无关，所以在 if/else 之外无条件清。
-  Delete "$INSTDIR\data\userfreq.bin.tmp-*"
+  ; 卸载入口和开始菜单项无论哪种模式都移除。APP_KEY 只在整目录删除成功后清除。
+  DeleteRegKey HKLM "${UNINST_KEY}"
+  Delete "$SMPROGRAMS\NoAdIME\NoAdIME 设置.lnk"
+  RMDir "$SMPROGRAMS\NoAdIME"
 
-  ; ── 5) 收尾
-  ; 用户选择“删除”时，递归移除整个安装目录；函数内置 build.ver 与系统目录校验，
-  ; 防止被篡改的 InstallDir 指向盘符根或系统目录。选择“保留”时只清程序中间目录，
-  ; data / dict / config\build.ver 均保留，下一次安装可原位覆盖并恢复旧数据。
   ${If} $DeleteUserData == "1"
-    DeleteRegKey HKLM "${APP_KEY}"
     Call un.RemoveInstallFolder
+    ${If} $FolderCleanupStatus == "0"
+      StrCpy $RebootPending "0"
+      StrCpy $5 "用户数据和整个安装文件夹已删除。"
+    ${ElseIf} $FolderCleanupStatus == "1"
+      StrCpy $RebootPending "1"
+      StrCpy $5 "输入法注册已移除；部分文件正被 Windows 使用，已安排重启清理。请重启后再运行安装器，安装器会先核实旧目录已清理。"
+      SetErrorLevel 10
+    ${Else}
+      StrCpy $RebootPending "1"
+      StrCpy $5 "输入法注册已移除，但安装目录清理未完成。恢复状态已保留；如有待处理删除请先重启 Windows，再运行安装器恢复清理；若仍失败，请关闭占用程序或检查权限。清理完成前禁止同路径重装。"
+      SetErrorLevel 25
+    ${EndIf}
+  ${Else}
+    StrCpy $RebootPending "0"
+    ${If} ${FileExists} "$INSTDIR\noadime-tsf-x64.dll"
+      StrCpy $RebootPending "1"
+    ${EndIf}
+    ${If} ${FileExists} "$INSTDIR\noadime-tsf-x86.dll"
+      StrCpy $RebootPending "1"
+    ${EndIf}
+    StrCpy $5 "程序已卸载；用户数据和安装文件夹已保留。"
+    ${If} $RebootPending == "1"
+      StrCpy $5 "$5 有输入法模块仍被进程占用；请重启 Windows 后再同路径安装。安装器会检查锁定文件是否已释放。"
+    ${EndIf}
   ${EndIf}
-
-  ; 安装器自己的中间目录先清掉（它们只可能是安装/回滚没走完留下的残渣）。
-  RMDir /r "$INSTDIR\${STAGING_DIR}"
-  RMDir /r "$INSTDIR\${BACKUP_DIR}"
-  RMDir /r "$INSTDIR\${KEEP_DATA_DIR}"
-  RMDir /r "$INSTDIR\${KEEP_DICT_DIR}"
-  ; data\logs 是程序自己的日志，不是用户数据，跟着程序一起走。
-  RMDir /r "$INSTDIR\data\logs"
-  RMDir "$INSTDIR\tools"
-  ${If} $DeleteUserData == "1"
-    RMDir /r "$INSTDIR\config"
-  ${EndIf}
-  RMDir "$INSTDIR\dict"
-  RMDir "$INSTDIR\data"
-  RMDir "$INSTDIR"
 
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
-
-  ; ── 6) 是否还有被宿主进程占着、只能靠重启删掉的模块？
-  ; 不检测就等于向用户撒谎：卸载器返回 0、弹窗说"已卸载"，而目录里还躺着
-  ; 一个 DLL（实测就是这么发生的）。检测到了就把话说清楚，并明确告知
-  ; 删除已由系统登记，重启后自动完成 —— 而不是让用户自己去猜。
-  ;
-  ; 检测对象是四个模块，不只两个 TSF DLL：两个注册助手（noadime-reg-*.exe）
-  ; 同样是"可能正在执行的 exe"，/REBOOTOK 删不掉时一样会产生待删登记。
-  ; 只探两个 DLL 会让"reg 助手删不掉"这种情形完全静默（QA 复核 N-4）。
-  StrCpy $RebootPending "0"
-  ${If} ${FileExists} "$INSTDIR\noadime-tsf-x64.dll"
-  ${OrIf} ${FileExists} "$INSTDIR\noadime-tsf-x86.dll"
-  ${OrIf} ${FileExists} "$INSTDIR\noadime-reg-x64.exe"
-  ${OrIf} ${FileExists} "$INSTDIR\noadime-reg-x86.exe"
-    StrCpy $RebootPending "1"
-  ${EndIf}
-  ; 用户选了删除、数据文件却还在（活着的 TIP 又写回来了）→ 同样属于"重启后才干净"。
-  ; 保留分支里那三个文件是**故意**留下的，绝不能算进这里，所以必须用
-  ; $DeleteUserData 把关，否则每一次正常卸载都会被误报成"待重启"。
-  ${If} $DeleteUserData == "1"
-  ${AndIf} ${FileExists} "$INSTDIR\data\userfreq.bin"
-    StrCpy $RebootPending "1"
-  ${EndIf}
-  ${If} $DeleteUserData == "1"
-  ${AndIf} ${FileExists} "$INSTDIR\data\settings.ini"
-    StrCpy $RebootPending "1"
-  ${EndIf}
-  ${If} $DeleteUserData == "1"
-  ${AndIf} ${FileExists} "$INSTDIR\*.*"
-    StrCpy $RebootPending "1"
-  ${EndIf}
-
-  ; 再读一次 NSIS 自己的 reboot flag（QA 复核 N-6：原来整个脚本从头到尾没读过它）。
-  ; 这是"系统确实登记了待删条目"的唯一正面证据：/REBOOTOK 只有在当时删不掉的情况下
-  ; 才会登记并置位这个 flag。只靠 FileExists 反推是不成立的 —— 文件还在 ≠ 登记成功。
-  ; 因此 flag=1 才敢说"已登记、重启自动删"；flag=0 就只说"重启后再看一眼"。
-  ; 这里**不清除** flag：留着它，卸载器退出时会自己问一句"是否立即重启"，
-  ; 而那正好是此刻唯一能让目录真正变干净的动作。
-  StrCpy $8 "0"
-  IfRebootFlag 0 +2
-    StrCpy $8 "1"
-
-  StrCpy $2 ""
-  ${If} $8 == "1"
-    StrCpy $2 "$\r$\n$\r$\nNote: some files are still held by a running process (normally explorer.exe). Windows has scheduled them for deletion and will remove them automatically the next time you restart."
-  ${ElseIf} $RebootPending == "1"
-    StrCpy $2 "$\r$\n$\r$\nNote: some files could not be removed because a running process (normally explorer.exe) holds them. Restart Windows and check the install folder again."
-  ${EndIf}
-
-  ; ── 7) A3 判定提示：语言列表要注销/重启后才刷新
-  ;
-  ; 关于退出码，必须先说清楚一件事（QA 复核 N-2，这条推翻了本项目验收脚本的既有假设）：
-  ; `uninstall.exe /S` 的退出码**不是**卸载结果。NSIS 卸载器会先把自身复制到
-  ; %TEMP%\~nsu<N>.tmp\Un.exe 再执行，外层 stub 立刻以 0 退出，真实卸载在另一个
-  ; 进程里再跑十几秒。所以任何"看退出码 0 就判通过"的验证都是竞态误判。
-  ; 下面这个 SetErrorLevel 只对"直接运行 %TEMP% 里的 Un.exe"或"在同一进程里"
-  ; 有意义，对调用 uninstall.exe 的人无效 —— 写它是因为不写就彻底没有信号，
-  ; 写了至少留一个可被有耐心的验证者读到的结论。正确的验收姿势见
-  ; docs/manual-acceptance.md C.0（等 Un 进程退出 / 轮询目标状态）。
-  ${If} $RebootPending == "1"
-    SetErrorLevel 10
-  ${EndIf}
-
-  StrCpy $5 "用户数据和安装文件夹已保留；下次安装可直接覆盖并沿用旧数据。"
-  ${If} $DeleteUserData == "1"
-    StrCpy $5 "已按选择清理用户数据和安装文件夹；仍被占用的文件将在重启后删除。"
-  ${EndIf}
+  SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Software\Microsoft\CTF" /TIMEOUT=1000
 
   MessageBox MB_ICONINFORMATION|MB_OK \
-    "NoAdIME 已卸载。$\r$\n$\r$\n$5$\r$\n$\r$\nWindows 需要注销或重启才会刷新输入法列表，请重新登录后确认 NoAdIME 不再出现。$2"
+    "NoAdIME 已卸载。$\r$\n$\r$\n$5$\r$\n$\r$\nWindows 需要注销或重启才会刷新输入法列表，请重新登录后确认 NoAdIME 不再出现。"
 FunctionEnd

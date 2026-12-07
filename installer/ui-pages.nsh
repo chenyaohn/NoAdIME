@@ -98,29 +98,30 @@ Function HasDotDot
 FunctionEnd
 
 ; ---------------------------------------------------------------------------
-; 目录页校验回调：拒绝 10.2 列出的 6 类路径
+; 目录安全校验：拒绝 10.2 列出的路径。交互页和安装前预检都会调用，
+; 避免静默安装绕过目录页回调。
 ; ---------------------------------------------------------------------------
-Function .onVerifyInstDir
+Function ValidateInstallDir
   StrCpy $PathRejected "0"
 
   ; ① 盘符根目录（"D:\" 长度 = 3）
-  StrLen $0 "$INSTDIR"
-  ${If} $0 <= 3
+  StrLen $2 "$INSTDIR"
+  ${If} $2 <= 3
     StrCpy $PathRejected "1"
-    Goto reject
+    Goto validate_install_dir_done
   ${EndIf}
 
   ; ⑤ 长度 > 200
-  ${If} $0 > 200
+  ${If} $2 > 200
     StrCpy $PathRejected "1"
-    Goto reject
+    Goto validate_install_dir_done
   ${EndIf}
 
   ; ⑤ 含 ".."
   Call HasDotDot
   ${If} $R0 == "1"
     StrCpy $PathRejected "1"
-    Goto reject
+    Goto validate_install_dir_done
   ${EndIf}
 
   ; ② %SystemRoot%（含其所有子目录）
@@ -129,7 +130,7 @@ Function .onVerifyInstDir
     Call IsPrefix
     ${If} $R0 == "1"
       StrCpy $PathRejected "1"
-      Goto reject
+      Goto validate_install_dir_done
     ${EndIf}
   ${EndIf}
   ReadEnvStr $R1 "windir"
@@ -137,7 +138,7 @@ Function .onVerifyInstDir
     Call IsPrefix
     ${If} $R0 == "1"
       StrCpy $PathRejected "1"
-      Goto reject
+      Goto validate_install_dir_done
     ${EndIf}
   ${EndIf}
 
@@ -147,7 +148,7 @@ Function .onVerifyInstDir
     Call IsPrefix
     ${If} $R0 == "1"
       StrCpy $PathRejected "1"
-      Goto reject
+      Goto validate_install_dir_done
     ${EndIf}
   ${EndIf}
   ReadEnvStr $R1 "ProgramFiles(x86)"
@@ -155,7 +156,7 @@ Function .onVerifyInstDir
     Call IsPrefix
     ${If} $R0 == "1"
       StrCpy $PathRejected "1"
-      Goto reject
+      Goto validate_install_dir_done
     ${EndIf}
   ${EndIf}
   ReadEnvStr $R1 "ProgramW6432"
@@ -163,7 +164,7 @@ Function .onVerifyInstDir
     Call IsPrefix
     ${If} $R0 == "1"
       StrCpy $PathRejected "1"
-      Goto reject
+      Goto validate_install_dir_done
     ${EndIf}
   ${EndIf}
 
@@ -173,38 +174,54 @@ Function .onVerifyInstDir
   Call IsPrefix
   ${If} $R0 == "1"
     StrCpy $PathRejected "1"
-    Goto reject
+    Goto validate_install_dir_done
   ${EndIf}
   ReadEnvStr $R1 "SystemDrive"
   StrCpy $R1 "$R1\Users"
   Call IsPrefix
   ${If} $R0 == "1"
     StrCpy $PathRejected "1"
-    Goto reject
+    Goto validate_install_dir_done
   ${EndIf}
 
-  ; ⑥ 已存在非 NoAdIME 内容 → **直接拒绝**（原来是"警告 + 允许继续"）
-  ;    原来那条 "Install here anyway?" 是致命的：放行之后 `install-commit.nsh` 的
-  ;    [C2] 会 `Delete "$INSTDIR\*.dll"` / `*.exe` —— 删的是**该目录下所有**
-  ;    dll/exe，不是"本产品的旧文件"；备份到 `.backup` 之后 `FinalizeInstall`
-  ;    又把 `.backup` 整个 `RMDir /r`。也就是说用户点了"继续"，他放在这个目录里
-  ;    的 exe/dll 会永久消失，且不可恢复。
-  ;    这个场景根本不只限于奇怪目录：本页只拒绝盘符根 / Windows / Program Files /
-  ;    ProgramData / Users，`D:\Tools`、`E:\绿色软件` 全都允许。
-  ;    结论：在"删得广、救不回"的实现下，唯一安全的做法是不许进入这个场景。
-  ;    哪天 [C2] 改成按 payload 精确清单删、并且不再删 `.backup`，再考虑放开。
+  validate_install_dir_done:
+FunctionEnd
+
+Function .onVerifyInstDir
+  Call ValidateInstallDir
+  ${If} $PathRejected == "1"
+    MessageBox MB_ICONEXCLAMATION|MB_OK \
+      "This folder cannot be used:$\r$\n$\r$\n  - drive roots, Windows, Program Files and system-reserved folders are not allowed.$\r$\n$\r$\nPlease choose an empty folder (or create a new sub-folder such as D:\NoAdIME)."
+    Abort
+  ${EndIf}
+
+  ; ⑥ 非空目录只有存在本产品的 build.ver 标记时才允许正常覆盖。
+  ; 1.1.0 的删除卸载器可能在删除 build.ver 后留下 data/dict；这种旧残留没有
+  ; 可验证的归属标记，因此不能静默接管。允许用户在看到准确路径和不可逆警告后
+  ; 显式确认清空；默认按钮为 No。清理不使用 /REBOOTOK，避免旧路径的待删项
+  ; 在重装后误删新文件。若文件仍被占用，清理失败并中止，重启后可再次尝试。
   ${If} ${FileExists} "$INSTDIR\*.*"
   ${AndIfNot} ${FileExists} "$INSTDIR\config\build.ver"
-    StrCpy $PathRejected "1"
-    Goto reject
-  ${EndIf}
-
-  Goto done
-
-  reject:
-    MessageBox MB_ICONEXCLAMATION|MB_OK \
-      "This folder cannot be used:$\r$\n$\r$\n  - drive roots, Windows, Program Files and system-reserved folders are not allowed;$\r$\n  - the folder already contains files that were not created by NoAdIME.$\r$\n$\r$\nPlease choose an empty folder (or create a new sub-folder such as D:\NoAdIME)."
+    MessageBox MB_ICONEXCLAMATION|MB_YESNO|MB_DEFBUTTON2 \
+      "This folder contains files but has no NoAdIME install marker:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nThis may be residue from an incomplete NoAdIME 1.1.0 uninstall. Choosing Yes permanently deletes ALL contents of this folder, including data and dictionaries. Back up anything you need first. Continue?" IDYES legacy_cleanup
     Abort
 
-  done:
+    legacy_cleanup:
+      SetOutPath "$TEMP"
+      ClearErrors
+      RMDir /r "$INSTDIR"
+      IfErrors legacy_cleanup_failed
+      Call DirectoryExists
+      ${If} $R0 == "1"
+        Goto legacy_cleanup_failed
+      ${EndIf}
+      Goto legacy_cleanup_done
+
+    legacy_cleanup_failed:
+      MessageBox MB_ICONSTOP|MB_OK \
+        "The selected folder could not be completely cleared. NoAdIME installation was stopped. Close programs using files in this folder, restart Windows if necessary, and try again."
+      Abort
+
+    legacy_cleanup_done:
+  ${EndIf}
 FunctionEnd

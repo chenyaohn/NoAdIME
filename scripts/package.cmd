@@ -1,4 +1,4 @@
-@echo off
+﻿@echo off
 rem SPDX-License-Identifier: GPL-3.0-only
 rem
 rem NoAdIME - Windows 10/11 local Chinese/English IME
@@ -152,6 +152,6 @@ if not "%RC%"=="0" (
 )
 
 call "%ROOT%\scripts\sign.cmd"
-echo [package] ok: %ROOT%\dist\NoAdIME-1.1.0-setup.exe
+echo [package] ok: %ROOT%\dist\NoAdIME-1.1.3-setup.exe
 popd
 exit /b 0

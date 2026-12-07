@@ -1,4 +1,4 @@
-# 手动验收清单（阶段二 · 正式版）
+﻿# 手动验收清单（阶段二 · 正式版）
 
 > **本文件的地位**：阶段一单测（82/82 三配置）覆盖不到的**全部**验收项，按本文执行。
 > 每一条都必须给出**可判定的通过 / 失败**，并留证。**本文件不写"已验"** —— 写"已验"的是执行记录。
@@ -83,7 +83,7 @@ dir /o-d /tw installer\*.nsi installer\*.nsh installer\*.list
 
 #### 0.5.1 其余前置
 
-1. **安装包存在且过 0.5.0 硬门**：`dist\NoAdIME-1.1.0-setup.exe`，且 `scripts\package.cmd` 输出 `[package] ok`。
+1. **安装包存在且过 0.5.0 硬门**：`dist\NoAdIME-1.1.3-setup.exe`，且 `scripts\package.cmd` 输出 `[package] ok`。
    - NSIS：`C:\Program Files (x86)\NSIS\makensis.exe`，**v3.13**。
    - **状态（2026-11-27 20:09 按 mtime 重核）**：
      出包链路已通（`[package] ok`，7,751,349 B），**但产物是旧的，硬门未过**。
@@ -219,7 +219,7 @@ dir /s /b "%INSTDIR%" > "%BASE%\files-before.txt"
 |---|---|---|---|
 | A15 | 正常安装到 `D:\NoAdIME`，完成后 `dir` 安装目录 | 顶层含 `noadime-tsf-x64.dll`、`noadime-tsf-x86.dll`、`noadime-reg-x64.exe`、`noadime-reg-x86.exe`、`noadime-dict-x64.exe`、`uninstall.exe`、`LICENSE`、`LICENSES.md`、`README.md`、`BUILD-NOTES.md`、`noadime.ico` | 缺 → S1 |
 | A16 | **`dir "D:\NoAdIME\dict"`** | **必须存在 `main.dict`（30,148,162 B）与 `scheme.bin`** | **缺 `main.dict` → S1（装完不可用）** |
-| A17 | `type "D:\NoAdIME\config\build.ver"` | 内容 `1.1.0` | 缺失 → S2 |
+| A17 | `type "D:\NoAdIME\config\build.ver"` | 内容 `1.1.3` | 缺失 → S2 |
 | A18 | 检查 `D:\NoAdIME\.staging` / `.backup` / `.keep-data` / `.keep-dict` | **全部不存在**（收尾已清） | 存在 → S3（残留） |
 | A19 | `type "D:\NoAdIME\data\custom_phrases.txt"` | 存在且为样例内容 | 缺失 → S2 |
 | A20 | 打开开始菜单 `NoAdIME 设置`，保存一次 | 窗口可打开；`data\settings.ini` 生成且内容含 `font_px` | 无法打开/保存 → S2 |
@@ -760,3 +760,28 @@ acceptance-<日期>-<机器>/
 
 **这份清单的价值不在"步骤多"，在于每一条都能被判成"通过"或"失败"，且没有一个"看起来对"的中间态。**
 凡是"看不出来算不算过"的项，都是清单没写好，不是产品没问题。
+
+
+## 11.1.3 卸载目录清理与同路径重装（发布阻断项）
+
+以下用例必须在 Windows 10 和 Windows 11 分别执行。测试前创建可识别的用户数据样本，记录 SHA256；
+锁定 DLL 的用例使用真实启用的 TSF，并确认 `explorer.exe` 或其他宿主确实加载了对应位宽模块。
+
+| ID | 操作 | 预期结果 |
+|---|---|---|
+| U11 | 安装 1.1.3，选择“删除用户数据和整个安装文件夹”，DLL 未锁定 | 卸载后安装目录不存在；`HKLM\Software\NoAdIME` 与卸载项均清除 |
+| U12 | 启用输入法后选择删除，保持 Explorer/TSF 锁定 DLL | 卸载保留 `CleanupPending=1`；`CleanupMarkerReady=1` 仅在 `MoveFileExW` 成功后写入；提示重启 |
+| U13 | U12 后不重启，立即运行 1.1.3 安装器 | 安装器检测到哨兵仍存在并中止；不向旧安装目录写入任何 payload |
+| U14 | U12 后重启，再运行安装器 | 安装器确认哨兵已消失，再次清理旧目录；旧目录未清空时继续阻止安装 |
+| U15 | 模拟卸载在 `CleanupPending=1` 写入后、目录递归删除前中断 | 下一次安装器运行会重试 `RMDir /r /REBOOTOK`，追加新的唯一哨兵并要求重启 |
+| U16 | 模拟重启队列处理后仍有权限问题 | 安装器不清除恢复键、不覆盖旧路径，并给出清理失败提示 |
+| U17 | 选择“保留用户数据和安装文件夹” | 保留 `data`、`dict\user.dict`、`config\build.ver`；不创建安装目录 DLL 的待重启删除项 |
+| U18 | U17 中 TSF DLL 仍被宿主锁定，立即同路径安装 | `PrecheckInstall` 检测到 DLL 无法写打开并阻止覆盖；重启释放后可再次安装 |
+| U19 | 用 1.1.0 删除模式遗留的非空目录（无 `config\build.ver`）安装 | 目录页显示确切路径和“删除全部内容”警告；默认 No；只有用户明确 Yes 才执行普通递归清理 |
+| U20 | U19 对象中含被占用文件 | 清理失败并中止安装；不使用 `/REBOOTOK`，不让旧路径删除项误伤新文件 |
+| U21 | Windows 10/11 中启用输入法并持续产生词频更新，选择删除后等待卸载器完成并重启 | 检查整个安装目录、`CleanupPending`、`CleanupMarkerPath`；若出现迟到写入导致残留，安装器必须继续阻止覆盖并重试清理 |
+| U22 | 普通用户预先创建 `C:\ProgramData\NoAdIME\Cleanup`，随后执行管理员卸载 | 安装器拒绝重解析点并重置 ACL；普通用户无法修改 `finish-uninstall.ps1` |
+| U23 | 上电清理任务成功完成 | 安装目录、`C:\ProgramData\NoAdIME`、APP_KEY 和 `NoAdIME Cleanup` 任务全部不存在；没有残留清理日志 |
+
+检查系统待重启操作时使用管理员终端读取 `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\PendingFileRenameOperations`；
+不要手工覆盖该 `REG_MULTI_SZ`。哨兵的 MoveFileEx 删除请求必须在目录删除请求之后追加，Windows 文档说明这些操作按发出顺序处理。

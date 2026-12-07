@@ -1,4 +1,4 @@
-# 构建说明与体积口径（BUILD-NOTES）
+﻿# 构建说明与体积口径（BUILD-NOTES）
 
 > 本文档是**构建期与交付期**的说明文件，随安装包分发。
 > 体积口径按 DECISIONS A2 执行：`< 30 MB` 是目标值，不是硬门槛。
@@ -263,7 +263,7 @@ N-05 真正要防的是冷启 / 高负载 / 实时扫描目录那一类场景，
 构建入口：
 
 ```
-scripts\package.cmd      ->  dist\NoAdIME-1.1.0-setup.exe
+scripts\package.cmd      ->  dist\NoAdIME-1.1.3-setup.exe
 ```
 
 `makensis` **不在 PATH**，脚本按 `%MAKENSIS%` → `%ProgramFiles(x86)%\NSIS\makensis.exe`
@@ -487,3 +487,9 @@ scripts\package.cmd      ->  dist\NoAdIME-1.1.0-setup.exe
    N-07 是**宿主进程**内存 —— 按名字猜，很容易拿自己进程的 38.8 MiB 去对 50 MB。
 2. **任何测量工具落地，必须同时写"本工具不覆盖什么"，并点名它对应的判据编号。**
    见 §6.1 与 §10.4。
+
+
+## 11. 安装器 1.1.3 修复状态
+
+1.1.3 修复了 1.1.2 收尾阶段把“删除不存在的可选 Cleanup 值”误判为致命错误的问题，并让全新安装失败时清理本次创建的注册项与短语样例、覆盖安装失败时恢复旧卸载登记。
+NSIS 已在本机以警告即错误模式编译，仍须按 `docs/manual-acceptance.md` 完成 Explorer/TSF 文件锁和重启清理的端到端验收；详见 `docs/installer-cleanup-fix-1.1.3.md`。

@@ -1,11 +1,11 @@
-# SPDX-License-Identifier: GPL-3.0-only
+﻿# SPDX-License-Identifier: GPL-3.0-only
 # NoAdIME - Windows 10/11 本地中英文输入法（TSF）
 # 顶层构建脚本。仅依赖 Windows SDK + MSVC + CMake + Ninja，零第三方运行时依赖。
 
 cmake_minimum_required(VERSION 3.21)
 
 project(NoAdIME
-        VERSION 1.1.0
+        VERSION 1.1.3
         DESCRIPTION "NoAdIME TSF Chinese/English input method"
         LANGUAGES CXX)
 

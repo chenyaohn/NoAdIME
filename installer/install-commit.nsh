@@ -10,6 +10,386 @@
 !include "FileFunc.nsh"
 !include "WinMessages.nsh"
 
+Function CapturePreviousInstallState
+  ; 保存升级前的卸载登记，供失败回滚恢复。以 DisplayVersion 作为
+  ; “存在可恢复旧安装”的标记；只有 APP_KEY 而没有有效卸载项视为残留。
+  StrCpy $PreviousInstallPresent "0"
+  StrCpy $PreviousDisplayName ""
+  StrCpy $PreviousDisplayVersion ""
+  StrCpy $PreviousPublisher ""
+  StrCpy $PreviousInstallDir ""
+  StrCpy $PreviousDisplayIcon ""
+  StrCpy $PreviousUninstallString ""
+  StrCpy $PreviousNoModify "0"
+  StrCpy $PreviousNoRepair "0"
+  StrCpy $PreviousAppInstallDir ""
+
+  ReadRegStr $PreviousDisplayVersion HKLM "${UNINST_KEY}" "DisplayVersion"
+  ${If} $PreviousDisplayVersion == ""
+    Return
+  ${EndIf}
+  ReadRegStr $PreviousDisplayName HKLM "${UNINST_KEY}" "DisplayName"
+  ReadRegStr $PreviousPublisher HKLM "${UNINST_KEY}" "Publisher"
+  ReadRegStr $PreviousInstallDir HKLM "${UNINST_KEY}" "InstallDir"
+  ReadRegStr $PreviousDisplayIcon HKLM "${UNINST_KEY}" "DisplayIcon"
+  ReadRegStr $PreviousUninstallString HKLM "${UNINST_KEY}" "UninstallString"
+  ReadRegDWORD $PreviousNoModify HKLM "${UNINST_KEY}" "NoModify"
+  ReadRegDWORD $PreviousNoRepair HKLM "${UNINST_KEY}" "NoRepair"
+  ReadRegStr $PreviousAppInstallDir HKLM "${APP_KEY}" "InstallDir"
+  ${If} $PreviousInstallDir != ""
+    IfFileExists "$PreviousInstallDir\config\build.ver" 0 +2
+      StrCpy $PreviousInstallPresent "1"
+  ${EndIf}
+FunctionEnd
+
+Function DirectoryExists
+  ; 返回 $R0=1 表示 $INSTDIR 本身存在；空目录也视为存在。
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR") i .r1'
+  StrCpy $R0 "0"
+  ${If} $1 != -1
+    IntOp $1 $1 & 16
+    ${If} $1 != 0
+      StrCpy $R0 "1"
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+Function SecureCleanupDirectory
+  ; 返回 $0=0 表示 ProgramData 状态目录已存在且仅 SYSTEM/Administrators
+  ; 可写。调用方已提升到管理员。
+  StrCpy $0 "1"
+  CreateDirectory "$COMMONPROGRAMDATA\NoAdIME"
+  CreateDirectory "$COMMONPROGRAMDATA\NoAdIME\Cleanup"
+
+  System::Call 'kernel32::GetFileAttributesW(w "$COMMONPROGRAMDATA\NoAdIME") i .r1'
+  ${If} $1 == -1
+    Return
+  ${EndIf}
+  IntOp $1 $1 & 1024
+  ${If} $1 != 0
+    Return
+  ${EndIf}
+  System::Call 'kernel32::GetFileAttributesW(w "$COMMONPROGRAMDATA\NoAdIME\Cleanup") i .r1'
+  ${If} $1 == -1
+    Return
+  ${EndIf}
+  IntOp $1 $1 & 1024
+  ${If} $1 != 0
+    Return
+  ${EndIf}
+
+  ExecWait '"$WINDIR\System32\icacls.exe" "$COMMONPROGRAMDATA\NoAdIME" /setowner "*S-1-5-32-544" /C /Q' $2
+  ${If} $2 != 0
+    Return
+  ${EndIf}
+  ExecWait '"$WINDIR\System32\icacls.exe" "$COMMONPROGRAMDATA\NoAdIME" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" /C /Q' $2
+  ${If} $2 != 0
+    Return
+  ${EndIf}
+  ExecWait '"$WINDIR\System32\icacls.exe" "$COMMONPROGRAMDATA\NoAdIME\Cleanup" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" /C /Q' $2
+  ${If} $2 != 0
+    Return
+  ${EndIf}
+  System::Call 'kernel32::GetFileAttributesW(w "$COMMONPROGRAMDATA\NoAdIME") i .r1'
+  ${If} $1 == -1
+    Return
+  ${EndIf}
+  IntOp $1 $1 & 1024
+  ${If} $1 != 0
+    Return
+  ${EndIf}
+  System::Call 'kernel32::GetFileAttributesW(w "$COMMONPROGRAMDATA\NoAdIME\Cleanup") i .r1'
+  ${If} $1 == -1
+    Return
+  ${EndIf}
+  IntOp $1 $1 & 1024
+  ${If} $1 != 0
+    Return
+  ${EndIf}
+  StrCpy $0 "0"
+FunctionEnd
+
+Function ScheduleBootCleanup
+  StrCpy $0 "1"
+  Call SecureCleanupDirectory
+  ${If} $0 != "0"
+    Return
+  ${EndIf}
+
+  SetOutPath "$COMMONPROGRAMDATA\NoAdIME\Cleanup"
+  File "finish-uninstall.ps1"
+  IfFileExists "$COMMONPROGRAMDATA\NoAdIME\Cleanup\finish-uninstall.ps1" 0 schedule_boot_cleanup_failed
+  ExecWait '"$WINDIR\System32\icacls.exe" "$COMMONPROGRAMDATA\NoAdIME\Cleanup\finish-uninstall.ps1" /inheritance:r /grant:r "*S-1-5-18:F" "*S-1-5-32-544:F" /C /Q' $2
+  ${If} $2 != 0
+    Delete "$COMMONPROGRAMDATA\NoAdIME\Cleanup\finish-uninstall.ps1"
+    Return
+  ${EndIf}
+
+  ExecWait '"$WINDIR\System32\schtasks.exe" /Create /TN "NoAdIME Cleanup" /SC ONSTART /DELAY 0000:02 /RU SYSTEM /RL HIGHEST /TR "$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $COMMONPROGRAMDATA\NoAdIME\Cleanup\finish-uninstall.ps1" /F' $2
+  ClearErrors
+  FileOpen $1 "$COMMONPROGRAMDATA\NoAdIME\Cleanup\schedule-task.log" w
+  ${IfNot} ${Errors}
+    FileWrite $1 "schtasks exit code: $2$\r$\n"
+    FileClose $1
+  ${EndIf}
+  ${If} $2 != 0
+    Goto schedule_boot_cleanup_failed
+  ${EndIf}
+  Delete "$COMMONPROGRAMDATA\NoAdIME\Cleanup\schedule-task.log"
+  StrCpy $0 "0"
+  Return
+
+  schedule_boot_cleanup_failed:
+    StrCpy $0 "1"
+FunctionEnd
+
+Function DeleteBootCleanupTask
+  ; 返回 $0=0 表示任务不存在或删除成功。
+  StrCpy $0 "1"
+  ExecWait '"$WINDIR\System32\schtasks.exe" /Delete /TN "NoAdIME Cleanup" /F' $1
+  ${If} $1 == 0
+    StrCpy $0 "0"
+    Return
+  ${EndIf}
+  ExecWait '"$WINDIR\System32\schtasks.exe" /Query /TN "NoAdIME Cleanup"' $1
+  ${If} $1 != 0
+    StrCpy $0 "0"
+  ${EndIf}
+FunctionEnd
+
+; ---------------------------------------------------------------------------
+; 卸载未完成恢复：APP_KEY CleanupPending 是阻止同路径重装的持久状态。
+; 哨兵删除请求排在安装目录的 /REBOOTOK 请求之后；哨兵消失只代表重启队列
+; 已处理到该屏障，之后仍必须再次检查并清理旧目录，不能仅凭哨兵消失就安装。
+; ---------------------------------------------------------------------------
+Function ValidateCleanupTarget
+  ; 入参/目标：$INSTDIR；返回：$0=0 安全，$0=1 不安全。
+  StrCpy $0 "1"
+  StrLen $2 "$INSTDIR"
+  ${If} $2 <= 3
+    Return
+  ${EndIf}
+  ${If} $2 > 200
+    Return
+  ${EndIf}
+  Call HasDotDot
+  ${If} $R0 == "1"
+    Return
+  ${EndIf}
+  ReadEnvStr $R1 "SystemRoot"
+  ${If} $R1 != ""
+    Call IsPrefix
+    ${If} $R0 == "1"
+      Return
+    ${EndIf}
+  ${EndIf}
+  ReadEnvStr $R1 "windir"
+  ${If} $R1 != ""
+    Call IsPrefix
+    ${If} $R0 == "1"
+      Return
+    ${EndIf}
+  ${EndIf}
+  ReadEnvStr $R1 "ProgramFiles"
+  ${If} $R1 != ""
+    Call IsPrefix
+    ${If} $R0 == "1"
+      Return
+    ${EndIf}
+  ${EndIf}
+  ReadEnvStr $R1 "ProgramFiles(x86)"
+  ${If} $R1 != ""
+    Call IsPrefix
+    ${If} $R0 == "1"
+      Return
+    ${EndIf}
+  ${EndIf}
+  ReadEnvStr $R1 "ProgramW6432"
+  ${If} $R1 != ""
+    Call IsPrefix
+    ${If} $R0 == "1"
+      Return
+    ${EndIf}
+  ${EndIf}
+  ReadEnvStr $R1 "SystemDrive"
+  StrCpy $R1 "$R1\ProgramData"
+  Call IsPrefix
+  ${If} $R0 == "1"
+    Return
+  ${EndIf}
+  ReadEnvStr $R1 "SystemDrive"
+  StrCpy $R1 "$R1\Users"
+  Call IsPrefix
+  ${If} $R0 == "1"
+    Return
+  ${EndIf}
+  StrCpy $0 "0"
+FunctionEnd
+
+Function QueueCleanupMarker
+  ; 入参：$CleanupMarkerPath 是已经创建并登记在 APP_KEY 的唯一空文件。
+  ; 返回：$0=0 已由 Windows 接受延迟删除请求；$0=1 失败。
+  StrCpy $0 "1"
+  ${If} $CleanupMarkerPath == ""
+    Return
+  ${EndIf}
+  IfFileExists "$CleanupMarkerPath" 0 queue_marker_failed
+  System::Call 'kernel32::MoveFileExW(w "$CleanupMarkerPath", p 0, i 4) i .r1'
+  ${If} $1 == 0
+    Goto queue_marker_failed
+  ${EndIf}
+  ; MoveFileExW 已成功登记删除，即使随后注册表写入失败也要保留重启标志。
+  SetRebootFlag true
+  ClearErrors
+  WriteRegDWORD HKLM "${APP_KEY}" "CleanupMarkerReady" 1
+  IfErrors queue_marker_failed
+  StrCpy $0 "0"
+  Return
+  queue_marker_failed:
+    StrCpy $0 "1"
+FunctionEnd
+
+Function CreateCleanupMarker
+  ; 创建独一无二的哨兵；GetTempFileName 会实际创建空文件。
+  ; 保存旧恢复状态：若新标记写入失败，不能留下半套 CleanupPending。
+  StrCpy $4 ""
+  StrCpy $5 "0"
+  StrCpy $6 "0"
+  ReadRegStr $4 HKLM "${APP_KEY}" "CleanupMarkerPath"
+  ReadRegDWORD $5 HKLM "${APP_KEY}" "CleanupMarkerReady"
+  ReadRegDWORD $6 HKLM "${APP_KEY}" "CleanupPending"
+  StrCpy $0 "1"
+  StrCpy $CleanupMarkerPath ""
+  Call SecureCleanupDirectory
+  ${If} $0 != "0"
+    Goto create_marker_failed
+  ${EndIf}
+  ClearErrors
+  GetTempFileName $CleanupMarkerPath "$COMMONPROGRAMDATA\NoAdIME\Cleanup"
+  IfErrors create_marker_failed
+  StrCmp $CleanupMarkerPath "" create_marker_failed
+  ClearErrors
+  WriteRegStr HKLM "${APP_KEY}" "InstallDir" "$CleanupOldInstallDir"
+  WriteRegStr HKLM "${APP_KEY}" "CleanupMarkerPath" "$CleanupMarkerPath"
+  WriteRegDWORD HKLM "${APP_KEY}" "CleanupMarkerReady" 0
+  WriteRegDWORD HKLM "${APP_KEY}" "CleanupPending" 1
+  IfErrors create_marker_failed
+  StrCpy $0 "0"
+  Return
+  create_marker_failed:
+    ${If} $CleanupMarkerPath != ""
+      Delete "$CleanupMarkerPath"
+    ${EndIf}
+    ${If} $6 == 1
+      WriteRegStr HKLM "${APP_KEY}" "CleanupMarkerPath" "$4"
+      WriteRegDWORD HKLM "${APP_KEY}" "CleanupMarkerReady" $5
+      WriteRegDWORD HKLM "${APP_KEY}" "CleanupPending" 1
+    ${Else}
+      DeleteRegValue HKLM "${APP_KEY}" "CleanupMarkerPath"
+      DeleteRegValue HKLM "${APP_KEY}" "CleanupMarkerReady"
+      DeleteRegValue HKLM "${APP_KEY}" "CleanupPending"
+    ${EndIf}
+    StrCpy $0 "1"
+FunctionEnd
+
+Function RecoverPendingCleanup
+  ; .onInit 调用。返回 $0=0 可继续安装，$0=1 必须中止。
+  StrCpy $0 "1"
+  StrCpy $INSTDIR $CleanupOldInstallDir
+  Call ValidateCleanupTarget
+  ${If} $0 != "0"
+    MessageBox MB_ICONSTOP "NoAdIME has an incomplete uninstall, but the recorded cleanup path is unsafe. Installation was stopped without changing files."
+    SetErrorLevel 25
+    Return
+  ${EndIf}
+
+  StrCpy $CleanupMarkerPath ""
+  StrCpy $CleanupMarkerReady "0"
+  ReadRegStr $CleanupMarkerPath HKLM "${APP_KEY}" "CleanupMarkerPath"
+  ReadRegDWORD $CleanupMarkerReady HKLM "${APP_KEY}" "CleanupMarkerReady"
+
+  ; Ready=1 且哨兵仍在：重启尚未处理到队列末尾屏障。
+  ${If} $CleanupMarkerReady == 1
+    IfFileExists "$CleanupMarkerPath" recovery_wait_for_reboot recovery_retry_after_barrier
+    recovery_wait_for_reboot:
+      MessageBox MB_ICONEXCLAMATION|MB_OK "A previous NoAdIME uninstall is waiting for Windows restart cleanup.$\r$\n$\r$\nRestart Windows first, then run this installer again. The old install folder will be verified before any new files are copied."
+      SetErrorLevel 24
+      Return
+  ${EndIf}
+
+  ; Ready=0 表示卸载可能在排入目录删除后、排入哨兵前中断。
+  ; 重新排入整目录删除请求，然后把唯一哨兵追加到队列末尾。
+  Call DirectoryExists
+  ${If} $R0 == "1"
+    Goto recovery_retry_after_barrier
+  ${EndIf}
+  Goto recovery_cleanup_complete
+
+  recovery_retry_after_barrier:
+    SetOutPath "$TEMP"
+    SetRebootFlag false
+    ClearErrors
+    RMDir /r /REBOOTOK "$INSTDIR"
+    Call DirectoryExists
+    ${If} $R0 == "0"
+      Goto recovery_cleanup_complete
+    ${EndIf}
+
+    IfRebootFlag recovery_queue_barrier recovery_cleanup_failed
+
+  recovery_queue_barrier:
+    Call ScheduleBootCleanup
+    ${If} $0 != "0"
+      Goto recovery_cleanup_failed
+    ${EndIf}
+    ; 恢复路径不信任注册表中旧的哨兵路径；每次重试都创建全新的受控路径。
+    ; 若进程在 MoveFileEx 成功后、Ready=1 写入前中断，旧哨兵可能成为一个
+    ; 无害的额外队列项；新的哨兵仍会排在本轮目录删除请求之后。
+    Call CreateCleanupMarker
+    ${If} $0 != "0"
+      Goto recovery_cleanup_failed
+    ${EndIf}
+
+    Call QueueCleanupMarker
+    ${If} $0 != "0"
+      Goto recovery_cleanup_failed
+    ${EndIf}
+    SetRebootFlag true
+    MessageBox MB_ICONEXCLAMATION|MB_OK "Windows still has NoAdIME files to remove. A restart cleanup marker has been registered. Restart Windows, then run this installer again. Installation will remain blocked until the old folder is gone."
+    SetErrorLevel 24
+    StrCpy $0 "1"
+    Return
+
+  recovery_cleanup_failed:
+    MessageBox MB_ICONSTOP "NoAdIME could not complete the previous uninstall. The recovery state has been retained and installation is blocked. Restart Windows if a deletion is pending; otherwise close programs using the old folder, check its permissions, and run this installer again. Old path: $INSTDIR"
+    SetErrorLevel 25
+    StrCpy $0 "1"
+    Return
+
+  recovery_cleanup_complete:
+    ; 到达哨兵或目录从未需要重启删除。再次执行普通递归删除，随后显式尝试
+    ; 删除空根目录；不能只用 *.* 判断，因为空目录本身也必须从安装路径移除。
+    SetOutPath "$TEMP"
+    ClearErrors
+    RMDir /r "$INSTDIR"
+    ClearErrors
+    RMDir "$INSTDIR"
+    Call DirectoryExists
+    ${If} $R0 == "1"
+      Goto recovery_cleanup_failed
+    ${EndIf}
+
+    Call DeleteBootCleanupTask
+    ${If} $0 != "0"
+      Goto recovery_cleanup_failed
+    ${EndIf}
+    Delete "$CleanupMarkerPath"
+    DeleteRegKey HKLM "${APP_KEY}"
+    RMDir /r "$COMMONPROGRAMDATA\NoAdIME\Cleanup"
+    RMDir "$COMMONPROGRAMDATA\NoAdIME"
+    StrCpy $0 "0"
+FunctionEnd
+
 ; ---------------------------------------------------------------------------
 ; [P] 预检：管理员、磁盘空间、既有安装
 ; ---------------------------------------------------------------------------
@@ -26,6 +406,21 @@ Function PrecheckInstall
   ${If} $1 == 0
     MessageBox MB_ICONSTOP "Administrator rights are required to install NoAdIME.$\r$\n$\r$\nRight-click the installer and choose Run as administrator."
     SetErrorLevel 22
+    StrCpy $0 "1"
+    Return
+  ${EndIf}
+
+  ; 目录页回调在 /S 静默安装时不会执行，因此这里必须再校验一次。
+  Call ValidateInstallDir
+  ${If} $PathRejected == "1"
+    SetErrorLevel 25
+    StrCpy $0 "1"
+    Return
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\*.*"
+  ${AndIfNot} ${FileExists} "$INSTDIR\config\build.ver"
+    ; 交互模式已由目录页显示不可逆确认；静默模式无法确认，必须直接拒绝。
+    SetErrorLevel 25
     StrCpy $0 "1"
     Return
   ${EndIf}
@@ -278,25 +673,48 @@ FunctionEnd
 ; [F] 收尾：写版本文件、登记卸载信息、刷新外壳
 ; ---------------------------------------------------------------------------
 Function FinalizeInstall
+  StrCpy $0 "0"
+  ClearErrors
   CreateDirectory "$INSTDIR\config"
+  IfErrors finalize_install_failed
+  ClearErrors
   FileOpen $3 "$INSTDIR\config\build.ver" w
+  IfErrors finalize_install_failed
   FileWrite $3 "${APP_VERSION}$\r$\n"
+  IfErrors finalize_install_file_failed
   FileClose $3
 
+  ClearErrors
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APP_NAME}"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "${APP_VERSION}"
   WriteRegStr HKLM "${UNINST_KEY}" "Publisher" "${APP_PUBLISHER}"
   WriteRegStr HKLM "${UNINST_KEY}" "InstallDir" "$INSTDIR"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\noadime.ico"
   WriteRegStr HKLM "${UNINST_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
-  WriteRegStr HKLM "${APP_KEY}" "InstallDir" "$INSTDIR"
   WriteRegDWORD HKLM "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKLM "${UNINST_KEY}" "NoRepair" 1
+  IfErrors finalize_install_failed
 
+  ; 可选恢复值可能不存在；DeleteRegValue 在“值不存在”时也会设置
+  ; NSIS 错误标志，因此不能把这些删除操作并入上面的写入检查。
+  ClearErrors
+  DeleteRegValue HKLM "${APP_KEY}" "CleanupPending"
+  DeleteRegValue HKLM "${APP_KEY}" "CleanupMarkerReady"
+  DeleteRegValue HKLM "${APP_KEY}" "CleanupMarkerPath"
+  ClearErrors
+  WriteRegStr HKLM "${APP_KEY}" "InstallDir" "$INSTDIR"
+  IfErrors finalize_install_failed
+
+  ClearErrors
   WriteUninstaller "$INSTDIR\uninstall.exe"
+  IfErrors finalize_install_failed
+  IfFileExists "$INSTDIR\uninstall.exe" 0 finalize_install_failed
 
+  ClearErrors
   CreateDirectory "$SMPROGRAMS\NoAdIME"
+  IfErrors finalize_install_failed
   CreateShortCut "$SMPROGRAMS\NoAdIME\NoAdIME 设置.lnk" "$INSTDIR\noadime-settings.exe"
+  IfFileExists "$SMPROGRAMS\NoAdIME\NoAdIME 设置.lnk" 0 finalize_install_failed
 
   RMDir /r "$INSTDIR\${BACKUP_DIR}"
   RMDir /r "$INSTDIR\${KEEP_DATA_DIR}"
@@ -304,4 +722,10 @@ Function FinalizeInstall
 
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Software\Microsoft\CTF" /TIMEOUT=1000
+  Return
+
+  finalize_install_file_failed:
+    FileClose $3
+  finalize_install_failed:
+    StrCpy $0 "1"
 FunctionEnd

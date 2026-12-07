@@ -1,8 +1,8 @@
-# NoAdIME
+﻿# NoAdIME
 
 Windows 10/11 本地中英文输入法（TSF 文本服务）。**零网络、零遥测、零广告、零第三方运行时依赖**。
 
-**下载与发布：** [NoAdIME 1.1.0](https://github.com/chenyaohn/NoAdIME/releases/tag/v1.1.0) · [全部 Releases](https://github.com/chenyaohn/NoAdIME/releases)
+**下载与发布：** [NoAdIME 1.1.3](https://github.com/chenyaohn/NoAdIME/releases/tag/v1.1.3) · [全部 Releases](https://github.com/chenyaohn/NoAdIME/releases)
 
 - 全拼与搜狗双拼默认同时生效，并提供受限的本地设置面板
 - 中文标点全角化、`;` 分号按"是否构成合法音节"智能判定（A6）
@@ -49,7 +49,7 @@ IMM32 兼容层、`.scel` 解析、键位/候选窗/模糊音配置界面、词�
 ```
 build.cmd x64          :: 环境断言 → 配置 → 编译 → 编词库 → 导入表核验 → 单测
 build.cmd x86
-build.cmd x64 package  :: 额外产出 dist\NoAdIME-1.1.0-setup.exe
+build.cmd x64 package  :: 额外产出 dist\NoAdIME-1.1.3-setup.exe
 ```
 
 `build.cmd` 的第 `[0]` 步会打印并校验 `cmake` / `ninja` / `cl` / `makensis` / `git`
@@ -75,13 +75,13 @@ build\x64\Release\noadime-tests-x64.exe
 | `build\x86\Release\noadime-reg-x86.exe` | 32 位注册助手 |
 | `build\x64\Release\noadime-dict-x64.exe` | 词库工具（import / build / diag） |
 | `build\dict\main.dict`、`scheme.bin` | 编译后的词库与方案表 |
-| `dist\NoAdIME-1.1.0-setup.exe` | 安装包 |
+| `dist\NoAdIME-1.1.3-setup.exe` | 安装包 |
 
 ## 3. 安装与卸载
 
 ### 3.1 安装
 
-1. 运行 `dist\NoAdIME-1.1.0-setup.exe`（需要管理员权限）。
+1. 运行 `dist\NoAdIME-1.1.3-setup.exe`（需要管理员权限）。
 2. 选择安装目录：**拒绝**盘符根目录、`%SystemRoot%`、`Program Files*`、
    `ProgramData`、`Users` 等系统保留路径。
 3. 安装器分阶段提交：解包到 `.staging` → 备份旧文件 → 就位 → 注册 x86+x64 →

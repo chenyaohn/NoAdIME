@@ -19,7 +19,7 @@ Unicode true
 
 !define APP_NAME "NoAdIME"
 !define APP_PUBLISHER "NoAdIME contributors"
-!define APP_VERSION "1.1.0"
+!define APP_VERSION "1.1.3"
 !define TIP_CLSID "{B5F7A3E1-6C2D-4E8F-9A1B-2C3D4E5F6A7B}"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\NoAdIME"
 !define APP_KEY "Software\NoAdIME"
@@ -48,6 +48,21 @@ Var PathRejected
 ; 卸载后是否还有模块被宿主进程占用、只能靠重启删除（1 = 有）。
 ; 用来决定卸载完成弹窗里要不要追加"重启后自动清除"的说明。
 Var RebootPending
+; 删除模式使用独立于安装目录的重启清理哨兵，防止旧路径待删除项误删新安装文件。
+Var CleanupMarkerPath
+Var CleanupMarkerReady
+Var CleanupOldInstallDir
+Var FolderCleanupStatus
+Var PreviousInstallPresent
+Var PreviousDisplayName
+Var PreviousDisplayVersion
+Var PreviousPublisher
+Var PreviousInstallDir
+Var PreviousDisplayIcon
+Var PreviousUninstallString
+Var PreviousNoModify
+Var PreviousNoRepair
+Var PreviousAppInstallDir
 
 ; 注意：文件名不能叫 pages.nsh —— MUI2.nsh 内部 `!include "Pages.nsh"`，
 ; Windows 大小写不敏感，会命中本目录的同名文件，导致 MUI 的页面宏全部未定义。
@@ -59,6 +74,7 @@ Var RebootPending
 Function .onInit
   StrCpy $DeleteUserData "0"
   StrCpy $PathRejected "0"
+  Call CapturePreviousInstallState
 
   ; 仅支持 Windows 10/11（需求基线；Win7 明确不在范围内）。
   ${IfNot} ${AtLeastWin10}
@@ -66,15 +82,32 @@ Function .onInit
     Abort
   ${EndIf}
 
-  ; 已安装过则沿用上次目录。
+  ; 已安装过则沿用上次目录。保留模式会留下 APP_KEY；删除模式若需重启，
+  ; APP_KEY 则保存 CleanupPending 和重启清理哨兵状态。
   ReadRegStr $0 HKLM "${UNINST_KEY}" "InstallDir"
-  ; 用户选择“保留”卸载后，Uninstall 键会正常消失，但 APP_KEY 保留安装路径，
-  ; 使下一次安装能直接覆盖同一目录并沿用 data/dict。
   ${If} $0 == ""
     ReadRegStr $0 HKLM "${APP_KEY}" "InstallDir"
   ${EndIf}
   ${If} $0 != ""
     StrCpy $INSTDIR $0
+  ${EndIf}
+
+  ; 删除模式未完成时，必须先恢复旧目录；在确认重启队列已越过哨兵且旧目录
+  ; 实际消失之前，禁止同路径写入新文件。
+  StrCpy $1 "0"
+  ReadRegDWORD $1 HKLM "${APP_KEY}" "CleanupPending"
+  ${If} $1 == 1
+    ReadRegStr $CleanupOldInstallDir HKLM "${APP_KEY}" "InstallDir"
+    ${If} $CleanupOldInstallDir == ""
+      MessageBox MB_ICONSTOP "NoAdIME detected an incomplete uninstall, but its recovery path is missing. No files were changed. Please manually inspect the old install folder before installing again."
+      SetErrorLevel 25
+      Abort
+    ${EndIf}
+    StrCpy $INSTDIR $CleanupOldInstallDir
+    Call RecoverPendingCleanup
+    ${If} $0 != "0"
+      Abort
+    ${EndIf}
   ${EndIf}
 FunctionEnd
 
@@ -120,6 +153,11 @@ Section "NoAdIME" SecMain
   ${EndIf}
 
   Call FinalizeInstall
+  ${If} $0 != "0"
+    Call RollbackAll
+    SetErrorLevel 21
+    Abort
+  ${EndIf}
 SectionEnd
 
 Section "Uninstall"
